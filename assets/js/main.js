@@ -9,7 +9,7 @@ var CHAPTERS = [
     desc: "什么是模型、文件格式与量化（safetensors / GGUF / fp8）、模型家族、去哪下载（Hugging Face / 魔搭 / Civitai）、放到哪个目录。" },
   { id: "02", file: "chapters/02-nodes-core.html", title: "核心生图链路", group: "节点", status: "ready",
     desc: "数据类型与连线颜色；加载器、CLIP Text Encode、Empty Latent、KSampler、VAE Decode、Save Image。" },
-  { id: "03", file: "chapters/03-nodes-img2img.html", title: "图生图、重绘与放大", group: "节点", status: "todo",
+  { id: "03", file: "chapters/03-nodes-img2img.html", title: "图生图、重绘与放大", group: "节点", status: "ready",
     desc: "Load Image、VAE Encode、局部重绘、扩图、遮罩、潜空间放大与模型放大。" },
   { id: "04", file: "chapters/04-nodes-control.html", title: "控制：LoRA / ControlNet / IP-Adapter", group: "节点", status: "todo",
     desc: "让模型按你的风格、姿态、参考图来画；条件合并与分区。" },

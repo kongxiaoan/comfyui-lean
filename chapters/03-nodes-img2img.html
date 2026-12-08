@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图生图、重绘与放大 · ComfyUI 学习手册</title>
+<meta name="description" content="在已有图片上改：Load Image、VAE Encode、denoise 的意义，遮罩的制作与处理，局部重绘的三种做法，扩图，潜空间放大与模型放大。">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="03">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><span class="brand-mark">C</span>ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 03 章 · 节点</div>
+      <h1>图生图、重绘与放大</h1>
+      <p class="lead">第 02 章是从一张白纸开始画。这一章学在已有图片上改：整张换风格、只改一块、往外扩、放大到高清。核心只有两件事：<strong>把图片送进潜空间</strong>，以及<strong>用遮罩告诉模型改哪里</strong>。</p>
+      <div class="meta"><span>阅读约 35 分钟</span><span>实操约 60 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>把第 02 章的文生图改成图生图，并能按「改动幅度」选出合适的 <code>denoise</code>。</li>
+          <li>会用 Mask Editor 画遮罩，会用节点扩大、羽化、反转、合并遮罩。</li>
+          <li>分清局部重绘的三种做法（VAE Encode for Inpainting、Set Latent Noise Mask、InpaintModelConditioning），知道各自配什么模型、什么 <code>denoise</code>。</li>
+          <li>能搭出扩图工作流，以及「先放大、再低 denoise 重绘」的高清修复工作流。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="overview">1. 四种「在图上改」</h2>
+      <div class="table-wrap"><table>
+        <tr><th>需求</th><th>做法</th><th>关键节点</th><th>本章小节</th></tr>
+        <tr><td>整张图换风格、改细节，构图大体保留</td><td>图生图</td><td>Load Image → VAE Encode → KSampler（denoise &lt; 1）</td><td>第 2 节</td></tr>
+        <tr><td>只改一块：换衣服、去杂物、修手</td><td>局部重绘（Inpaint）</td><td>遮罩 + 三种重绘方式之一</td><td>第 3、4 节</td></tr>
+        <tr><td>画面往外延伸、改比例</td><td>扩图（Outpaint）</td><td>Pad Image for Outpainting + 重绘</td><td>第 5 节</td></tr>
+        <tr><td>变大、变清晰</td><td>放大（Upscale）</td><td>放大模型 + 低 denoise 重采样</td><td>第 6 节</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">用一句话改图</div>
+        <p>Flux Kontext、Qwen-Image-Edit 这类「指令编辑」模型可以直接说「把衣服换成红色」，不用画遮罩。它们的专用节点在第 05 章讲。本章的方法适用于所有模型，也是理解指令编辑的基础。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="img2img">2. 图生图</h2>
+      <p>和文生图只差一处：<strong>把 Empty Latent Image 换成 Load Image → VAE Encode</strong>，再把 KSampler 的 <code>denoise</code> 调到 1 以下。</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>Load Image</b><small>读入原图</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>Upscale Image</b><small>可选：缩到模型分辨率</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>VAE Encode</b><small>像素 → 潜空间</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>KSampler</b><small>denoise 0.3–0.7</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>VAE Decode → Save</b><small>同第 02 章</small></div>
+      </div>
+
+      <h3 id="node-loadimage">Load Image（加载图片）</h3>
+      <p><strong>作用</strong>：从 <code>ComfyUI/input/</code> 读入一张图片，同时输出它的透明通道作为遮罩。<br><strong>场景</strong>：图生图、重绘、ControlNet 参考图、IP-Adapter 参考图，凡是要「喂一张图进去」都从这里开始。</p>
+      <p>输入：无　输出：<span class="type image">IMAGE</span> <span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>image</code></td><td>图片文件。点「upload」上传，或直接把图拖到节点上，文件会被复制进 <code>input/</code></td><td>—</td></tr>
+      </table></div>
+      <p><strong>MASK 输出从哪来</strong>：来自图片的透明通道，<strong>透明的地方 = 遮罩（要改的区域）</strong>。普通 JPG 没有透明通道，MASK 就是全空的。右键节点上的图片选 <strong>Open in MaskEditor</strong>，在图上涂抹，涂过的地方就成了遮罩（第 3 节）。</p>
+
+      <h3 id="node-vaeencode">VAE Encode（编码）</h3>
+      <p><strong>作用</strong>：把像素图压进潜空间，是 VAE Decode 的反向操作。<br><strong>场景</strong>：图生图、放大后重采样，任何需要「拿一张现成的图去采样」的地方。</p>
+      <p>输入：<span class="type image">IMAGE</span>（pixels） <span class="type vae">VAE</span>　输出：<span class="type latent">LATENT</span></p>
+      <p>没有参数。和解码一样，VAE 必须和后面用的模型同一家族。大图编码爆显存时，换 <strong>VAE Encode (Tiled)</strong>，参数同第 02 章的 <a href="02-nodes-core.html#node-vaedecodetiled">VAE Decode (Tiled)</a>。</p>
+
+      <h3 id="node-imagescale">Upscale Image / Upscale Image By / Scale To Total Pixels（改尺寸）</h3>
+      <p><strong>作用</strong>：用普通插值改像素图的尺寸，不涉及 AI 模型。<br><strong>场景</strong>：手机拍的 4000×3000 原图直接编码会爆显存，也偏离模型的训练分辨率，先缩到约 100 万像素再送进去。放大用它会糊，真正的放大见第 6 节。</p>
+      <p>输入：<span class="type image">IMAGE</span>　输出：<span class="type image">IMAGE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>upscale_method</code></td><td>插值算法：<code>nearest-exact</code>、<code>bilinear</code>、<code>area</code>、<code>bicubic</code>、<code>lanczos</code></td><td>缩小用 <code>area</code>；放大用 <code>lanczos</code> 或 <code>bicubic</code></td></tr>
+        <tr><td><code>width</code> / <code>height</code>（Upscale Image）</td><td>目标尺寸。填 0 表示按另一边等比计算</td><td>例：宽填 1024、高填 0</td></tr>
+        <tr><td><code>crop</code>（Upscale Image）</td><td>比例不同时怎么办：<code>disabled</code> 直接拉伸，<code>center</code> 居中裁切</td><td>不想变形就选 <code>center</code></td></tr>
+        <tr><td><code>scale_by</code>（Upscale Image By）</td><td>按倍数缩放</td><td>0.5 缩一半</td></tr>
+        <tr><td><code>megapixels</code>（Scale To Total Pixels）</td><td>保持比例，缩放到指定总像素（百万）</td><td>SDXL / Flux 填 1.0，SD1.5 填约 0.25。最省心</td></tr>
+      </table></div>
+
+      <h3 id="denoise">denoise 怎么选</h3>
+      <p>图生图里，<code>denoise</code> 决定「在原图上加多少噪声再重画」：越低越像原图，越高越听提示词。</p>
+      <div class="table-wrap"><table>
+        <tr><th>denoise</th><th>效果</th><th>典型用途</th></tr>
+        <tr><td>0.1–0.3</td><td>几乎不变，只改质感和小细节</td><td>放大后补细节、轻度修图</td></tr>
+        <tr><td>0.4–0.6</td><td>构图、姿势、配色保留，风格和细节明显改变</td><td>照片转插画、换画风</td></tr>
+        <tr><td>0.7–0.9</td><td>只保留大致轮廓和色块</td><td>草图、色块稿生成成图</td></tr>
+        <tr><td>1.0</td><td>原图完全被噪声覆盖，等于文生图</td><td>—</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">步数会被 denoise 打折</div>
+        <p><code>steps = 20</code>、<code>denoise = 0.5</code> 时，实际只跑后半段约 10 步。低 denoise 时画面发糊，可以适当加大 <code>steps</code>。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="mask">3. 遮罩：告诉模型改哪里</h2>
+      <p>遮罩是一张单通道的黑白图，取值 0–1：<strong>白（1）= 要改</strong>，<strong>黑（0）= 保持不变</strong>，中间的灰色是「改一部分」，用于柔和过渡。</p>
+      <p>得到遮罩的几种方式：</p>
+      <ul>
+        <li><strong>手画</strong>：Load Image 右键 → Open in MaskEditor，涂抹后保存。最常用。</li>
+        <li><strong>从图片取</strong>：用 PS 等软件做一张黑白图，用 Load Image (as Mask) 或 Convert Image to Mask 读进来。</li>
+        <li><strong>自动生成</strong>：用检测 / 分割模型自动找出人脸、手、衣服（社区节点，第 07 章讲）。</li>
+      </ul>
+
+      <h3 id="node-growmask">Grow Mask（扩大 / 收缩遮罩）</h3>
+      <p><strong>作用</strong>：把遮罩向外扩大或向内收缩若干像素。<br><strong>场景</strong>：手画的遮罩通常贴得太紧，重绘后边缘有一圈原图残留；扩大几十像素，让模型有空间把新内容和周围接上。</p>
+      <p>输入：<span class="type mask">MASK</span>　输出：<span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>expand</code></td><td>扩大多少像素；负数表示收缩</td><td>10–40</td></tr>
+        <tr><td><code>tapered_corners</code></td><td>扩大时把角做圆</td><td>默认开启即可</td></tr>
+      </table></div>
+
+      <h3 id="node-feathermask">FeatherMask（羽化遮罩）</h3>
+      <p><strong>作用</strong>：让遮罩边缘从白到黑逐渐过渡。<br><strong>场景</strong>：重绘区域和原图之间有明显接缝时。需要配合第 4 节的 Differential Diffusion，渐变才会真正生效。</p>
+      <p>输入：<span class="type mask">MASK</span>　输出：<span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>left</code> / <code>top</code> / <code>right</code> / <code>bottom</code></td><td>从图片四条边向内羽化的像素数</td><td>扩图时只羽化新加出来的那一侧</td></tr>
+      </table></div>
+      <p>想要「整个遮罩边缘都柔和」，更常用的是对遮罩做模糊（社区节点包里的 Blur Mask 之类，第 07 章），或者直接在 MaskEditor 里用软笔刷。</p>
+
+      <h3 id="node-invertmask">Invert Mask（反转遮罩）</h3>
+      <p><strong>作用</strong>：黑白互换。<br><strong>场景</strong>：画了主体，但想改的是背景，反转一下就行。</p>
+      <p>输入：<span class="type mask">MASK</span>　输出：<span class="type mask">MASK</span>　没有参数。</p>
+
+      <h3 id="node-convertmask">Convert Image to Mask / Convert Mask to Image（图片和遮罩互转）</h3>
+      <p><strong>作用</strong>：IMAGE 和 MASK 之间转换。<br><strong>场景</strong>：用外部做好的黑白图当遮罩；或者把遮罩转成图片，用 Preview Image 看看到底遮住了哪里（排查重绘问题时很有用）。</p>
+      <p>输入：<span class="type image">IMAGE</span> ⇄ 输出：<span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>channel</code>（Image to Mask）</td><td>取哪个通道当遮罩：<code>red</code> / <code>green</code> / <code>blue</code> / <code>alpha</code></td><td>黑白图选 <code>red</code> 即可</td></tr>
+      </table></div>
+
+      <h3 id="node-maskcomposite">MaskComposite（合并遮罩）</h3>
+      <p><strong>作用</strong>：把两个遮罩做加减和交并。<br><strong>场景</strong>：「整个人物」减去「脸」= 只改身体不改脸；两个分别画的区域合成一个。</p>
+      <p>输入：<span class="type mask">MASK</span>（destination） <span class="type mask">MASK</span>（source）　输出：<span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>x</code> / <code>y</code></td><td>source 放到 destination 上的位置</td><td>同尺寸时都填 0</td></tr>
+        <tr><td><code>operation</code></td><td><code>add</code> 并、<code>subtract</code> 减、<code>multiply</code> / <code>and</code> 交、<code>or</code>、<code>xor</code></td><td>最常用 <code>add</code> 和 <code>subtract</code></td></tr>
+      </table></div>
+
+      <h3 id="node-thresholdmask">ThresholdMask（遮罩二值化）</h3>
+      <p><strong>作用</strong>：大于阈值的变成 1，其余变成 0，去掉灰色过渡。<br><strong>场景</strong>：自动生成的遮罩边缘有很多半透明噪点，或者某个节点只接受干净的黑白遮罩。</p>
+      <p>输入：<span class="type mask">MASK</span>　输出：<span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>value</code></td><td>阈值</td><td>0.5</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="inpaint">4. 局部重绘的三种做法</h2>
+      <p>有了遮罩，怎么让模型「只改遮罩里的部分」？ComfyUI 有三种做法，区别在于遮罩区域里原图的信息保留多少：</p>
+      <div class="table-wrap"><table>
+        <tr><th>做法</th><th>遮罩区域里</th><th>配什么模型</th><th>denoise</th><th>适合</th></tr>
+        <tr><td><strong>VAE Encode (for Inpainting)</strong></td><td>原图被抹成灰色，完全重画</td><td>最好是专门的 inpainting 模型</td><td>必须 1.0</td><td>去掉物体、换成完全不同的东西</td></tr>
+        <tr><td><strong>Set Latent Noise Mask</strong></td><td>保留原图，在上面加噪重画</td><td>任何普通模型</td><td>0.3–0.8</td><td>在原有内容上修改：改表情、修手、换颜色</td></tr>
+        <tr><td><strong>InpaintModelConditioning</strong></td><td>把原图和遮罩一起作为条件交给模型</td><td>Flux Fill、SD 的 inpainting 模型等</td><td>通常 1.0</td><td>用新一代重绘模型，效果最好</td></tr>
+      </table></div>
+
+      <h3 id="node-vaeencodeinpaint">VAE Encode (for Inpainting)（重绘专用编码）</h3>
+      <p><strong>作用</strong>：编码时把遮罩区域填成中性灰，并把遮罩附在潜空间上，采样只改遮罩内的部分。<br><strong>场景</strong>：配 inpainting 专用模型，把某样东西彻底换掉或去掉。</p>
+      <p>输入：<span class="type image">IMAGE</span>（pixels） <span class="type vae">VAE</span> <span class="type mask">MASK</span>　输出：<span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>grow_mask_by</code></td><td>编码前把遮罩扩大多少像素，让边缘接得更自然</td><td>默认 6；接缝明显时加到 16–32</td></tr>
+      </table></div>
+      <div class="callout warn"><div class="callout-title">denoise 低于 1 会得到一块灰</div>
+        <p>遮罩区域的原图已经被抹成灰色了，denoise 不够就画不完，结果是一块发灰的补丁。用这个节点就把 denoise 设为 1.0；想保留原图内容，改用 Set Latent Noise Mask。</p></div>
+
+      <h3 id="node-setlatentnoisemask">Set Latent Noise Mask（给潜空间加遮罩）</h3>
+      <p><strong>作用</strong>：给已经编码好的潜空间附上遮罩，采样时只在遮罩区域加噪、去噪，遮罩外保持不变。<br><strong>场景</strong>：用普通模型做重绘，并且想保留原图的大致内容（比如只改表情）。</p>
+      <p>输入：<span class="type latent">LATENT</span>（samples，来自普通 VAE Encode） <span class="type mask">MASK</span>　输出：<span class="type latent">LATENT</span></p>
+      <p>没有参数。改动幅度由 KSampler 的 <code>denoise</code> 控制，参照第 2 节的表。</p>
+
+      <h3 id="node-inpaintmodelcond">InpaintModelConditioning（重绘模型条件）</h3>
+      <p><strong>作用</strong>：把原图、遮罩一起编码进正负条件，同时输出带遮罩的潜空间。<br><strong>场景</strong>：Flux Fill、SD1.5 / SDXL 的 inpainting 模型等「专门为重绘训练过」的模型，这是它们的标准用法。官方模板的重绘、扩图工作流基本都用它。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>（positive、negative） <span class="type vae">VAE</span> <span class="type image">IMAGE</span>（pixels） <span class="type mask">MASK</span><br>输出：<span class="type cond">CONDITIONING</span>（positive、negative） <span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>noise_mask</code></td><td>是否把遮罩也附在潜空间上，让采样只动遮罩区域</td><td>默认开启；关掉则模型可以轻微调整整张图，接缝更少</td></tr>
+      </table></div>
+      <p>三个输出分别接 KSampler 的 positive、negative、latent_image。Flux Fill 还要把 FluxGuidance 调到约 30（第 05 章）。</p>
+
+      <h3 id="node-diffdiff">Differential Diffusion（渐变遮罩支持）</h3>
+      <p><strong>作用</strong>：让遮罩的灰度真正起作用：越白改得越多，越灰改得越少。不加它时，遮罩基本被当成非黑即白。<br><strong>场景</strong>：用了羽化或模糊遮罩，希望重绘边缘自然过渡。几乎所有重绘工作流都值得加上。</p>
+      <p>输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span>　没有参数（新版本可能多一个强度参数，保持默认即可）。接在加载器和 KSampler 之间。</p>
+
+      <h3 id="node-imagecomposite">ImageCompositeMasked（按遮罩贴回原图）</h3>
+      <p><strong>作用</strong>：把一张图按遮罩贴到另一张图上。<br><strong>场景</strong>：<strong>重绘的收尾步骤</strong>。VAE 编码再解码一次会让整张图轻微变色、变糊，遮罩外的区域也受影响。重绘完把结果按遮罩贴回原图，保证遮罩外的像素和原图完全一致。</p>
+      <p>输入：<span class="type image">IMAGE</span>（destination，原图） <span class="type image">IMAGE</span>（source，重绘结果） <span class="type mask">MASK</span>（可选）　输出：<span class="type image">IMAGE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>x</code> / <code>y</code></td><td>source 贴到 destination 上的位置</td><td>同尺寸时都填 0</td></tr>
+        <tr><td><code>resize_source</code></td><td>是否把 source 缩放到和 destination 一样大</td><td>同尺寸时关闭</td></tr>
+      </table></div>
+
+      <p>一个完整的普通模型重绘链路：</p>
+<div class="tree">Load Image ─IMAGE─► VAE Encode ─LATENT─► Set Latent Noise Mask ─► KSampler（denoise 0.6）─► VAE Decode ─► 重绘结果
+     │                                          ▲                          ▲
+     └─MASK─► Grow Mask（expand 20）─────────────┘                          │
+加载器 ─MODEL─► Differential Diffusion ──────────────────────────────────────┘
+
+ImageCompositeMasked（destination = 原图，source = 重绘结果，mask = 扩大后的遮罩）─► Save Image</div>
+
+      <!-- ============================================================ -->
+      <h2 id="outpaint">5. 扩图</h2>
+      <p>扩图就是「先把画布加大，再对新加的空白区域做重绘」。</p>
+
+      <h3 id="node-padoutpaint">Pad Image for Outpainting（为扩图加边）</h3>
+      <p><strong>作用</strong>：在图片四周加空白边，同时输出一张只覆盖新增区域的遮罩。<br><strong>场景</strong>：竖图改横图、给人物补全被裁掉的身体、给产品图加背景空间。</p>
+      <p>输入：<span class="type image">IMAGE</span>　输出：<span class="type image">IMAGE</span> <span class="type mask">MASK</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>left</code> / <code>top</code> / <code>right</code> / <code>bottom</code></td><td>每个方向加多少像素，必须是 8 的倍数</td><td>一次扩原图边长的 25%–50%；扩太多容易接不上，可以分几次扩</td></tr>
+        <tr><td><code>feathering</code></td><td>遮罩在原图边缘向内羽化多少像素，让新旧内容过渡自然</td><td>默认 40；接缝明显时加大</td></tr>
+      </table></div>
+      <p>后面接 InpaintModelConditioning（推荐，配 Flux Fill 或 inpainting 模型）或 VAE Encode (for Inpainting)，denoise 都用 1.0。提示词描述<strong>整张扩完后的画面</strong>，而不是只描述新加的部分。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="upscale">6. 放大</h2>
+      <p>放大有三种思路，实际常组合使用：</p>
+      <div class="table-wrap"><table>
+        <tr><th>思路</th><th>原理</th><th>优点</th><th>缺点</th></tr>
+        <tr><td>插值放大（第 2 节的 Upscale Image）</td><td>按数学公式补像素</td><td>最快</td><td>只是变大，不会变清晰</td></tr>
+        <tr><td>放大模型</td><td>专门训练的超分模型，按图补细节</td><td>快、清晰、和原图高度一致</td><td>只能补「看起来像」的细节，放太大会有塑料感</td></tr>
+        <tr><td>放大后重采样（高清修复）</td><td>放大后再用生图模型低 denoise 重画一遍</td><td>能补出真正的新细节</td><td>慢；denoise 高了会改变内容</td></tr>
+      </table></div>
+
+      <h3 id="node-upscalemodel">Load Upscale Model + Upscale Image (using Model)（模型放大）</h3>
+      <p><strong>作用</strong>：前者加载超分模型（如 4x-UltraSharp、RealESRGAN），后者用它放大图片。<br><strong>场景</strong>：出图后放大到 2K / 4K；老照片、低清素材放大。</p>
+      <p>Load Upscale Model　输出：<code>UPSCALE_MODEL</code><br>Upscale Image (using Model)　输入：<code>UPSCALE_MODEL</code> <span class="type image">IMAGE</span>　输出：<span class="type image">IMAGE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>model_name</code>（Load Upscale Model）</td><td>放大模型文件，来自 <code>models/upscale_models/</code></td><td>通用写实 <code>4x-UltraSharp</code>，动漫选名字带 anime 的</td></tr>
+      </table></div>
+      <p>放大倍数由模型决定（文件名里的 4x、2x），节点里不能改。想要 2 倍，就先用 4x 模型放大，再接 Upscale Image By，<code>scale_by</code> 填 0.5。文件格式（<code>.pth</code> 是 pickle 格式）见 <a href="01-models.html#formats">第 01 章 · 文件格式</a>。</p>
+
+      <h3 id="node-latentupscale">Upscale Latent / Upscale Latent By（潜空间放大）</h3>
+      <p><strong>作用</strong>：直接放大潜空间，不经过解码。<br><strong>场景</strong>：经典的 Hires Fix：第一个 KSampler 出小图，放大潜空间，第二个 KSampler 重采样补细节。省掉一次解码和编码，但必须配较高的 denoise。</p>
+      <p>输入：<span class="type latent">LATENT</span>　输出：<span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>upscale_method</code></td><td>插值算法，比图片多一个 <code>bislerp</code></td><td><code>nearest-exact</code> 或 <code>bislerp</code></td></tr>
+        <tr><td><code>scale_by</code>（By 版）/ <code>width</code>、<code>height</code>、<code>crop</code></td><td>放大倍数或目标尺寸</td><td>1.5–2</td></tr>
+      </table></div>
+      <div class="callout warn"><div class="callout-title">潜空间放大后 denoise 要够</div>
+        <p>潜空间直接插值会产生明显的伪影，后面 KSampler 的 denoise 低于约 0.5 修不干净，画面会糊或有方格。想用低 denoise 保持内容，改用下面的「模型放大 + 重采样」。</p></div>
+
+      <h3 id="hires">高清修复：模型放大 + 低 denoise 重采样</h3>
+      <p>兼顾清晰和「补真细节」的通用做法：</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>原图</b><small>文生图结果或 Load Image</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>Upscale Image (using Model)</b><small>4x 模型</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>Upscale Image By</b><small>0.5，得到 2 倍</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>VAE Encode</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>KSampler</b><small>denoise 0.2–0.4</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>VAE Decode</b></div>
+      </div>
+      <p>第二次采样用同一个模型、同样的提示词。放大到 2K 以上时，整张图一次采样很容易爆显存，也偏离训练分辨率，需要把大图切块分别重采样，常用社区节点 <strong>Ultimate SD Upscale</strong>（第 07 章）。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="errors">7. 常见问题</h2>
+      <div class="table-wrap"><table>
+        <tr><th>现象</th><th>最可能的原因</th><th>怎么办</th></tr>
+        <tr><td>图生图结果和原图几乎一样</td><td>denoise 太低</td><td>按第 2 节的表往上调</td></tr>
+        <tr><td>图生图结果和原图毫无关系</td><td>denoise 太高，或忘了接 VAE Encode、还在用 Empty Latent</td><td>检查 KSampler 的 latent_image 接的是谁</td></tr>
+        <tr><td>重绘区域是一块灰</td><td>用了 VAE Encode (for Inpainting) 但 denoise &lt; 1</td><td>denoise 改 1.0，或换 Set Latent Noise Mask</td></tr>
+        <tr><td>重绘区域边缘有明显接缝</td><td>遮罩太紧、没羽化</td><td>Grow Mask 扩大，羽化或模糊遮罩，加 Differential Diffusion</td></tr>
+        <tr><td>重绘后遮罩外的地方也变色了</td><td>VAE 编解码带来的损失</td><td>最后用 ImageCompositeMasked 贴回原图</td></tr>
+        <tr><td>重绘区域什么都没变</td><td>遮罩是空的（比如 JPG 没有透明通道，又没画遮罩）</td><td>Convert Mask to Image 接 Preview 看一下遮罩</td></tr>
+        <tr><td>放大后画面出现很多重复的小人、小物件</td><td>重采样 denoise 太高，整张大图被当成新画布重画</td><td>denoise 降到 0.3 以下，或用分块放大</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>把一张照片转成水彩风格，人物姿势和构图要保留，denoise 大概设多少？</summary>
+          <div class="answer">0.4–0.6。太低风格变化不明显，太高姿势和构图会丢。可以从 0.5 开始，两边各试一档。</div></details>
+        <details><summary>想用普通的 SDXL 模型给人物换个表情，应该用哪种重绘方式？为什么不用 VAE Encode (for Inpainting)？</summary>
+          <div class="answer">用 Set Latent Noise Mask，denoise 约 0.4–0.6，能保留脸的结构只改表情。VAE Encode (for Inpainting) 会把遮罩区域抹成灰色、必须 denoise 1.0 完全重画，普通模型这样画出的脸很难和原图协调。</div></details>
+        <details><summary>重绘做完，发现遮罩外的背景也轻微变色、变糊了，怎么解决？</summary>
+          <div class="answer">在最后加 ImageCompositeMasked：destination 接原图，source 接重绘结果，mask 接重绘用的遮罩。遮罩外的像素直接取原图。</div></details>
+        <details><summary>4x-UltraSharp 只能放大 4 倍，现在只想要 1.5 倍，怎么做？</summary>
+          <div class="answer">先用它放大 4 倍，再接 Upscale Image By，<code>scale_by</code> 填 0.375（4 × 0.375 = 1.5）。</div></details>
+        <details><summary>Upscale Latent 放大 2 倍后，第二个 KSampler 用 denoise 0.25，结果画面发糊、有方格，为什么？</summary>
+          <div class="answer">潜空间直接插值会产生伪影，低 denoise 修不干净。要么把 denoise 提到约 0.5 以上，要么换成「模型放大 → VAE Encode → 低 denoise 重采样」。</div></details>
+        <details><summary>把一张竖图扩成横图，提示词应该写什么？</summary>
+          <div class="answer">描述扩完之后的整张画面（主体加上想要的环境），而不是只写新增部分的内容。模型需要理解整体场景，才能把两边画得和中间协调。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="img2img"><span class="task-text">把第 02 章的文生图改成图生图：用一张自己的照片，加 Scale To Total Pixels 缩到 1 百万像素再编码。</span></li>
+        <li><input type="checkbox" data-task="denoise"><span class="task-text">固定 seed，denoise 分别取 0.3、0.5、0.7、0.9 出图，并排对比，记下你觉得「风格变了但还认得出原图」的值。</span></li>
+        <li><input type="checkbox" data-task="maskeditor"><span class="task-text">用 MaskEditor 画一个遮罩，用 Convert Mask to Image + Preview Image 确认遮罩的位置和范围。</span></li>
+        <li><input type="checkbox" data-task="inpaint"><span class="task-text">用 Set Latent Noise Mask 做一次重绘（比如改衣服颜色），加上 Grow Mask、Differential Diffusion 和 ImageCompositeMasked，对比加之前和加之后的接缝。</span></li>
+        <li><input type="checkbox" data-task="outpaint"><span class="task-text">用 Pad Image for Outpainting 把一张竖图左右各扩 256 像素。</span></li>
+        <li><input type="checkbox" data-task="hires"><span class="task-text">下载一个放大模型放进 <code>upscale_models/</code>，搭出「模型放大 → 缩到 2 倍 → 低 denoise 重采样」的高清修复，和只用模型放大的结果对比细节。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>图生图只能「参考整张图」。第 04 章学更精细的控制：用 LoRA 固定风格和角色，用 ControlNet 控制姿势和构图，用 IP-Adapter 参考另一张图的风格或人物。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>

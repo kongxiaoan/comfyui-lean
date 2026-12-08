@@ -17,6 +17,7 @@ index.html               首页：学习目标、章节路线
 chapters/
   01-models.html         第 01 章 认识模型
   02-nodes-core.html     第 02 章 核心生图链路
+  03-nodes-img2img.html  第 03 章 图生图、重绘与放大
   _template.html         新章节模板
 assets/
   css/main.css           全站样式（含深色模式、ComfyUI 数据类型色）
@@ -29,7 +30,7 @@ assets/
 |---|---|---|---|
 | 01 | `chapters/01-models.html` | 认识模型 | 已完成 |
 | 02 | `chapters/02-nodes-core.html` | 核心生图链路 | 已完成 |
-| 03 | `chapters/03-nodes-img2img.html` | 图生图、重绘与放大 | 待编写 |
+| 03 | `chapters/03-nodes-img2img.html` | 图生图、重绘与放大 | 已完成 |
 | 04 | `chapters/04-nodes-control.html` | LoRA / ControlNet / IP-Adapter | 待编写 |
 | 05 | `chapters/05-nodes-sampling.html` | 高级采样与新模型节点 | 待编写 |
 | 06 | `chapters/06-nodes-video.html` | 视频、音频与 3D | 待编写 |
