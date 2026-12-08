@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>综合实战 · ComfyUI 学习手册</title>
+<meta name="description" content="从需求出发搭完整工作流：商品图换背景、同一角色多场景、图生短视频；导出 API 格式，用 HTTP 接口和 Python 脚本调用 ComfyUI，以及上线前检查清单。">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="08">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><img class="brand-mark" src="../assets/img/logo.svg" alt="">ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 08 章 · 实战</div>
+      <h1>综合实战</h1>
+      <p class="lead">节点都认识了，最后一步是把它们组合起来解决真实问题，再让别的程序也能用上。这一章用三个常见需求走一遍「需求 → 工作流」的过程，然后讲怎么通过 API 调用 ComfyUI。</p>
+      <div class="meta"><span>阅读约 30 分钟</span><span>实操约 3 小时</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>拿到一个需求，能拆成「输入、输出、必须不变的、可以变的」，据此选模型和节点。</li>
+          <li>独立搭出商品图换背景、同一角色多场景、图生短视频三个工作流中的至少两个。</li>
+          <li>会导出 API 格式的工作流，用 HTTP 接口提交任务、查询结果、下载图片。</li>
+          <li>会写一个脚本批量调用同一个工作流，并知道对外提供服务前要检查什么。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="method">1. 从需求到工作流</h2>
+      <p>别一上来就找「万能工作流」。先回答四个问题：</p>
+      <div class="table-wrap"><table>
+        <tr><th>问题</th><th>决定什么</th><th>例子（商品图换背景）</th></tr>
+        <tr><td><strong>输入是什么</strong></td><td>起点节点：文生图、图生图、视频</td><td>一张白底商品照片</td></tr>
+        <tr><td><strong>输出是什么</strong></td><td>尺寸、格式、数量、结尾节点</td><td>1:1 和 3:4 两种尺寸的场景图，每款 4 张</td></tr>
+        <tr><td><strong>什么必须不变</strong></td><td>要用遮罩保护、贴回原图，还是参考图控制</td><td>商品本身：形状、logo、文字、颜色一个像素都不能变</td></tr>
+        <tr><td><strong>什么可以自由变</strong></td><td>提示词和 denoise 管哪一块</td><td>背景、光线、道具</td></tr>
+      </table></div>
+      <p>然后按这个顺序搭：</p>
+      <ol>
+        <li><strong>选基座模型</strong>：按任务和显存选（<a href="01-models.html#choose">第 01 章 · 按显存挑模型</a>）。要写中文字选 Qwen-Image；要指令编辑选 Kontext 或 Qwen-Image-Edit；SD 系的 LoRA、ControlNet 生态最丰富。</li>
+        <li><strong>先跑通最小链路</strong>：从官方模板或第 02 章的 6 步链路开始，确认模型能出图。</li>
+        <li><strong>一次加一个模块</strong>：加完立刻运行对比。一次加三个，出了问题不知道是谁。</li>
+        <li><strong>固定 seed 调参</strong>：每次只改一个参数，记下最优值。</li>
+        <li><strong>整理和封装</strong>：分组、写 Note、把常改的参数集中（<a href="07-nodes-utils.html#canvas">第 07 章 · 整理画布</a>）。</li>
+        <li><strong>换素材验证</strong>：用 5–10 张不同的输入跑一遍，确认不是只对某一张图有效。</li>
+      </ol>
+
+      <!-- ============================================================ -->
+      <h2 id="case-product">2. 实战一：商品图换背景</h2>
+      <p><strong>需求</strong>：白底商品照片 → 放进生活场景，商品完全不变。<br><strong>思路</strong>：先抠出商品得到遮罩；反转遮罩，只重绘背景；最后把原图的商品像素贴回去，保证一个像素都不变。</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>Load Image</b><small>商品照片</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-mask)"><b>RMBG / BiRefNet</b><small>抠图得到遮罩</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-mask)"><b>Invert + Grow Mask</b><small>背景遮罩</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-cond)"><b>InpaintModelConditioning</b><small>Flux Fill</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>KSampler</b><small>denoise 1</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>ImageCompositeMasked</b><small>贴回商品</small></div>
+      </div>
+      <div class="table-wrap"><table>
+        <tr><th>步骤</th><th>节点</th><th>要点</th></tr>
+        <tr><td>统一尺寸</td><td>Pad Image for Outpainting 或 Resize Image（<a href="07-nodes-utils.html#node-kj">第 07 章</a>）</td><td>先把商品图缩放、四周加边到目标比例，商品在画面里留出足够的背景空间</td></tr>
+        <tr><td>抠图</td><td>RMBG / BiRefNet（<a href="07-nodes-utils.html#packs">第 07 章 · 社区节点包</a>）</td><td>输出商品遮罩；接 Preview 检查边缘是否干净</td></tr>
+        <tr><td>得到背景遮罩</td><td>Invert Mask + Grow Mask（<a href="03-nodes-img2img.html#mask">第 03 章</a>）</td><td>反转后背景为白。<code>expand</code> 取<strong>负数</strong>（如 -4），让背景遮罩往外缩一点，不碰到商品边缘</td></tr>
+        <tr><td>重绘背景</td><td>Flux Fill + InpaintModelConditioning + FluxGuidance 约 30（<a href="03-nodes-img2img.html#node-inpaintmodelcond">第 03 章</a>）</td><td>提示词描述整张图：「一个白色陶瓷杯放在木质餐桌上，清晨窗边的柔和阳光，浅景深」</td></tr>
+        <tr><td>贴回商品</td><td>ImageCompositeMasked（destination = 重绘结果，source = 原图，mask = 商品遮罩）</td><td>保证商品像素和原图完全一致</td></tr>
+        <tr><td>出多张</td><td>运行次数 4，seed 随机</td><td>挑最好的</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">常见问题</div>
+        <ul>
+          <li><strong>商品像「贴」上去的</strong>：背景的光线方向、色温和商品不一致。提示词里写和原图一致的光线；或者把最终图再用很低的 denoise（0.1–0.2）整体过一遍，再贴回商品。</li>
+          <li><strong>商品下面没有影子</strong>：背景遮罩缩得太多或太少都会影响影子。可以让遮罩在商品底部稍微往里收，给模型留出画影子的空间。</li>
+          <li><strong>更省事的方案</strong>：Flux Kontext / Qwen-Image-Edit 直接写「把背景换成……，商品保持不变」（<a href="05-nodes-sampling.html#node-kontext">第 05 章</a>）。光影更自然，但商品细节（小字、logo）可能被轻微改动，最后仍建议用 ImageCompositeMasked 贴回。</li>
+        </ul></div>
+
+      <!-- ============================================================ -->
+      <h2 id="case-character">3. 实战二：同一角色多场景</h2>
+      <p><strong>需求</strong>：一个固定的角色（品牌 IP、虚拟模特），在不同场景、不同姿势下出图，长相和服装保持一致。</p>
+      <div class="table-wrap"><table>
+        <tr><th>方案</th><th>做法</th><th>优点</th><th>缺点</th></tr>
+        <tr><td><strong>角色 LoRA</strong></td><td>用 15–30 张角色图训练一个 LoRA，出图时加载（<a href="04-nodes-control.html#lora">第 04 章</a>）</td><td>一致性最好，任何场景、任何姿势都能出</td><td>要先训练，需要额外工具和时间</td></tr>
+        <tr><td><strong>指令编辑</strong></td><td>Kontext / Qwen-Image-Edit 以一张角色图为参考：「让这个角色坐在咖啡馆里看书」</td><td>不用训练，一张图就能开始</td><td>多次编辑后细节会慢慢漂移；每次都从原始角色图出发</td></tr>
+        <tr><td><strong>参考图注入</strong></td><td>IP-Adapter FaceID / Redux（<a href="04-nodes-control.html#ipadapter">第 04 章</a>）</td><td>不用训练</td><td>一致性最弱，服装难以保持</td></tr>
+      </table></div>
+      <p>不管用哪种方案，都可以再叠加：</p>
+      <ul>
+        <li><strong>姿势</strong>：DWPose 预处理 + OpenPose ControlNet，或在编辑指令里描述动作。</li>
+        <li><strong>脸部修复</strong>：全身图接 FaceDetailer（<a href="07-nodes-utils.html#node-facedetailer">第 07 章</a>），denoise 低一些，避免把脸修成另一个人。</li>
+        <li><strong>批量场景</strong>：把场景描述写成一个列表，通过第 5 节的 API 脚本逐条提交，每条出 4 张。</li>
+      </ul>
+
+      <!-- ============================================================ -->
+      <h2 id="case-video">4. 实战三：图生短视频</h2>
+      <p><strong>需求</strong>：一张海报图 → 5 秒左右的流畅短视频，带背景音乐。</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>首帧</b><small>Flux / Qwen-Image 出图，或现成图片</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>Wan 图生视频</b><small>480p，81 帧</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>RIFE ×2</b><small>16 → 32 fps</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>放大</b><small>放大模型逐帧</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>CreateVideo</b><small>fps 32，接音频</small></div>
+      </div>
+      <div class="table-wrap"><table>
+        <tr><th>步骤</th><th>要点</th></tr>
+        <tr><td>首帧</td><td>尺寸比例和视频一致（如 832×480）；构图留出运动空间，主体别顶到画面边缘</td></tr>
+        <tr><td>图生视频</td><td>WanImageToVideo（<a href="06-nodes-video.html#node-wani2v">第 06 章</a>）；提示词只写动作和镜头。<strong>先用 33 帧、加速 LoRA 快速试动作</strong>，满意了再出 81 帧</td></tr>
+        <tr><td>补帧</td><td>RIFE <code>multiplier</code> 2，保存帧率同步改为 32（<a href="06-nodes-video.html#node-rife">第 06 章</a>）</td></tr>
+        <tr><td>放大</td><td>Upscale Image (using Model) 对所有帧放大，再缩到目标尺寸；帧数多时注意内存。逐帧重采样容易闪烁，短视频一般只用模型放大</td></tr>
+        <tr><td>合成</td><td>LoadAudio 读背景音乐，接 CreateVideo 的 <code>audio</code>；音乐比视频长时会被截断或留空，按版本行为调整</td></tr>
+      </table></div>
+      <p>这条链路很长、很慢，建议拆成两个工作流：一个只出视频草稿（快速试动作），一个负责补帧、放大、合成（定稿后再跑）。中间结果用 SaveVideo 保存，下一个工作流用 LoadVideo 读入。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="api">5. 通过 API 调用 ComfyUI</h2>
+      <p>ComfyUI 本身就是一个 HTTP 服务，界面上点「运行」做的事情，脚本也能做。这样就能接进自己的后端、n8n、Dify 等系统，或者写脚本批量跑。</p>
+
+      <h3 id="export">导出 API 格式</h3>
+      <p>菜单「工作流 → 导出 (API)」，得到 <code>workflow_api.json</code>。它和普通的工作流文件不一样：只有节点和参数，没有位置、分组等界面信息，每个节点长这样：</p>
+<pre><code>"6": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+    "text": "a cup on the table",
+    "clip": ["4", 1]          // 连线：来自节点 "4" 的第 1 个输出（从 0 数）
+  },
+  "_meta": { "title": "正向提示词" }
+}</code></pre>
+      <div class="callout tip"><div class="callout-title">先给节点改好标题</div>
+        <p>节点编号（上面的 <code>"6"</code>）在改工作流后可能变化。导出前，在界面上双击节点标题，把要从外部修改的节点改成好认的名字（「正向提示词」「主采样」「商品图」）。脚本按 <code>_meta.title</code> 找节点，工作流改了也不容易出错。</p></div>
+
+      <h3 id="endpoints">常用接口</h3>
+      <div class="table-wrap"><table>
+        <tr><th>接口</th><th>作用</th><th>说明</th></tr>
+        <tr><td><code>POST /prompt</code></td><td>提交一次运行</td><td>请求体 <code>{"prompt": API 格式工作流, "client_id": "任意唯一字符串"}</code>；返回 <code>prompt_id</code>。工作流有错误时返回 400 和 <code>node_errors</code></td></tr>
+        <tr><td><code>GET /history/{prompt_id}</code></td><td>查结果</td><td>还没跑完返回空对象；跑完后 <code>outputs</code> 里列出每个输出节点生成的文件名</td></tr>
+        <tr><td><code>GET /view?filename=…&amp;subfolder=…&amp;type=output</code></td><td>下载生成的文件</td><td>参数从 history 的结果里取</td></tr>
+        <tr><td><code>POST /upload/image</code></td><td>上传输入图片</td><td>表单字段 <code>image</code>（文件）、<code>overwrite</code>；返回保存后的文件名，填进 Load Image 的 <code>image</code> 参数</td></tr>
+        <tr><td><code>GET /queue</code> / <code>POST /interrupt</code></td><td>看队列 / 中断当前任务</td><td>—</td></tr>
+        <tr><td><code>WS /ws?clientId=…</code></td><td>实时进度</td><td>推送 <code>progress</code>（步数进度）、<code>executing</code>（正在跑哪个节点，节点为 null 表示整次运行结束）等消息</td></tr>
+        <tr><td><code>GET /object_info</code></td><td>所有节点的定义</td><td>想知道某个节点有哪些参数、合法取值时查这里</td></tr>
+      </table></div>
+
+      <h3 id="script">最小 Python 脚本</h3>
+      <p>只用标准库，按节点标题改提示词和 seed，提交、等待、下载结果：</p>
+<pre><code>import json, time, uuid, urllib.parse, urllib.request
+
+SERVER = "http://127.0.0.1:8188"
+
+def call(path, data=None):
+    req = urllib.request.Request(SERVER + path)
+    if data is not None:
+        req.data = json.dumps(data).encode()
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req) as r:
+        return json.load(r)
+
+def node(wf, title):
+    """按界面上的节点标题找节点。"""
+    for n in wf.values():
+        if n.get("_meta", {}).get("title") == title:
+            return n
+    raise KeyError(f"找不到标题为「{title}」的节点")
+
+def run(wf):
+    pid = call("/prompt", {"prompt": wf, "client_id": str(uuid.uuid4())})["prompt_id"]
+    while True:                      # 简单轮询；要实时进度就改用 WebSocket
+        hist = call(f"/history/{pid}")
+        if pid in hist:
+            return hist[pid]
+        time.sleep(2)
+
+def download(result, out_dir="."):
+    for out in result["outputs"].values():
+        for f in out.get("images", []):
+            q = urllib.parse.urlencode({k: f[k] for k in ("filename", "subfolder", "type")})
+            with urllib.request.urlopen(f"{SERVER}/view?{q}") as r, \
+                 open(f"{out_dir}/{f['filename']}", "wb") as fp:
+                fp.write(r.read())
+            print("已保存", f["filename"])
+
+with open("workflow_api.json", encoding="utf-8") as fp:
+    template = json.load(fp)
+
+scenes = ["清晨的木质餐桌", "大理石厨房台面", "户外野餐布"]
+for i, scene in enumerate(scenes):
+    wf = json.loads(json.dumps(template))          # 每次复制一份模板
+    node(wf, "正向提示词")["inputs"]["text"] = f"一个白色陶瓷杯放在{scene}上，柔和自然光"
+    node(wf, "主采样")["inputs"]["seed"] = 1000 + i
+    download(run(wf))</code></pre>
+      <p>上传输入图片可以用 curl 试一下接口：</p>
+<pre><code>curl -F "image=@product.png" -F "overwrite=true" http://127.0.0.1:8188/upload/image
+# 返回 {"name": "product.png", "subfolder": "", "type": "input"}
+# 然后在脚本里：node(wf, "商品图")["inputs"]["image"] = "product.png"</code></pre>
+      <p>视频节点的输出在 history 里可能不叫 <code>images</code>（如 <code>gifs</code>、<code>videos</code> 等，随节点而定），先打印一次 <code>result["outputs"]</code> 看结构再写下载逻辑。</p>
+
+      <h3 id="remote">从其他机器访问</h3>
+      <p>默认只监听本机。要让局域网里的其他机器调用，启动时加 <code>--listen 0.0.0.0 --port 8188</code>。</p>
+      <div class="callout danger"><div class="callout-title">不要直接暴露到公网</div>
+        <p>ComfyUI 的接口默认<strong>没有任何身份验证</strong>：能访问端口的人就能提交任务、读取生成的文件、通过 Manager 安装节点（等于在你的机器上执行代码）。只在可信的局域网或 VPN 里开放；必须对外时，前面加一层带鉴权的反向代理或网关，只放行需要的接口。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="checklist">6. 上线前检查清单</h2>
+      <p>工作流要交给别人用、或者接进自动化流程之前，逐项过一遍：</p>
+      <div class="table-wrap"><table>
+        <tr><th>检查项</th><th>为什么</th></tr>
+        <tr><td>Note 里写清所需模型（文件名、下载地址、放哪个目录）和节点包</td><td>别人拿到工作流能自己配齐环境</td></tr>
+        <tr><td>用 5–10 张不同的输入测试过</td><td>避免只对某一张图有效</td></tr>
+        <tr><td>记录了每次运行的耗时和显存峰值</td><td>评估机器配置和能承受的并发量</td></tr>
+        <tr><td>输出路径用 <code>filename_prefix</code> 按项目和日期分目录</td><td>结果不会混在一起，方便清理</td></tr>
+        <tr><td>Manager 里保存了当前快照，记下 ComfyUI 版本</td><td>升级把工作流弄坏时能回滚</td></tr>
+        <tr><td>确认用到的模型、LoRA 允许商用</td><td>很多模型（如 Flux dev 系列）的许可证限制商用，按模型页的 License 核对</td></tr>
+        <tr><td>没用 API 节点，或者已确认费用和数据上传是允许的</td><td>见 <a href="06-nodes-video.html#api">第 06 章 · API 节点</a></td></tr>
+        <tr><td>服务没有直接暴露到公网</td><td>见上一节</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>商品图换背景时，为什么最后一定要用 ImageCompositeMasked 把原图的商品贴回去？</summary>
+          <div class="answer">即使遮罩保护了商品，VAE 编码解码、指令编辑模型都可能轻微改变商品的颜色、小字和 logo。贴回原图像素才能保证商品完全不变。</div></details>
+        <details><summary>背景遮罩为什么要往里缩几个像素（Grow Mask 取负数）？</summary>
+          <div class="answer">抠图边缘不一定精确。背景遮罩如果压到商品边缘，重绘会把商品边缘也改掉，最后贴回时会出现一圈不协调的边。往里缩一点，让商品边缘保持原样。</div></details>
+        <details><summary>普通工作流 JSON 和 API 格式的 JSON 有什么区别？提交给 /prompt 的是哪个？</summary>
+          <div class="answer">普通工作流包含节点位置、分组、界面信息；API 格式只有节点的 class_type、inputs 和连线关系。提交给 /prompt 的是 API 格式。</div></details>
+        <details><summary>脚本里为什么按 _meta.title 找节点，而不是直接写节点编号 "6"？</summary>
+          <div class="answer">在界面上增删节点后，导出的编号可能变化，写死编号的脚本会改错节点。标题是自己起的，只要不改，工作流怎么调整脚本都能找到。</div></details>
+        <details><summary>同事想从另一台电脑调用你的 ComfyUI，你加了 --listen 0.0.0.0。还要注意什么？</summary>
+          <div class="answer">ComfyUI 没有身份验证，任何能访问这个端口的人都能提交任务、读文件、装节点。只在可信局域网或 VPN 里开放，不要映射到公网；需要对外时加带鉴权的反向代理。</div></details>
+        <details><summary>图生视频的链路很长，为什么建议拆成两个工作流？</summary>
+          <div class="answer">视频生成很慢，动作往往要试很多次。拆开后可以用小帧数、加速 LoRA 快速试动作，定稿后才跑补帧、放大、合成这些耗时的后处理，避免每次试动作都要等完整链路。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成，整本手册也就学完了。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="product"><span class="task-text">搭出第 2 节的商品图换背景工作流，用 3 个不同商品验证，商品像素和原图一致。</span></li>
+        <li><input type="checkbox" data-task="character"><span class="task-text">选第 3 节的一种方案，让同一个角色在 4 个不同场景出图，并排检查一致性。</span></li>
+        <li><input type="checkbox" data-task="video"><span class="task-text">按第 4 节做一段带背景音乐的短视频，草稿和定稿分成两个工作流。</span></li>
+        <li><input type="checkbox" data-task="export"><span class="task-text">给要修改的节点改好标题，导出 API 格式，用 curl 或脚本提交一次并下载结果。</span></li>
+        <li><input type="checkbox" data-task="batch"><span class="task-text">用第 5 节的脚本批量跑 5 个不同的提示词，结果自动保存到本地。</span></li>
+        <li><input type="checkbox" data-task="checklist"><span class="task-text">挑一个你最满意的工作流，按第 6 节的清单逐项检查，把模型和节点包清单写进 Note。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">学完之后</div>
+        <p>ComfyUI 和模型更新都很快。保持学习的方法：关注官方模板和 Comfy-Org 的发布；新模型出来先跑通官方模板，再对照第 02–05 章拆解它用了哪些节点；看到好的作品，把 PNG 拖进画布看它的工作流。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>

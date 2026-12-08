@@ -19,7 +19,7 @@ var CHAPTERS = [
     desc: "Wan、HunyuanVideo、LTX 等视频工作流，音频与 3D 生成节点。" },
   { id: "07", file: "chapters/07-nodes-utils.html", title: "工具节点与社区节点包", group: "节点", status: "ready",
     desc: "Manager、Impact Pack、KJNodes、rgthree 等必装节点包，以及批处理与流程整理。" },
-  { id: "08", file: "chapters/08-practice.html", title: "综合实战", group: "实战", status: "todo",
+  { id: "08", file: "chapters/08-practice.html", title: "综合实战", group: "实战", status: "ready",
     desc: "从需求出发搭完整工作流，并通过 API 接入外部系统。" }
 ];
 

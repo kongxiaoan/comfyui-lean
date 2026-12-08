@@ -22,6 +22,7 @@ chapters/
   05-nodes-sampling.html 第 05 章 高级采样与新模型节点
   06-nodes-video.html    第 06 章 视频、音频与 3D
   07-nodes-utils.html    第 07 章 工具节点与社区节点包
+  08-practice.html       第 08 章 综合实战
   _template.html         新章节模板
 assets/
   css/main.css           全站样式（含深色模式、ComfyUI 数据类型色）
@@ -39,7 +40,7 @@ assets/
 | 05 | `chapters/05-nodes-sampling.html` | 高级采样与新模型节点 | 已完成 |
 | 06 | `chapters/06-nodes-video.html` | 视频、音频与 3D | 已完成 |
 | 07 | `chapters/07-nodes-utils.html` | 工具节点与社区节点包 | 已完成 |
-| 08 | `chapters/08-practice.html` | 综合实战 | 待编写 |
+| 08 | `chapters/08-practice.html` | 综合实战 | 已完成 |
 
 ## 新增或完成一章
 
