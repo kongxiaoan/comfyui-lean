@@ -13,7 +13,7 @@ var CHAPTERS = [
     desc: "Load Image、VAE Encode、局部重绘、扩图、遮罩、潜空间放大与模型放大。" },
   { id: "04", file: "chapters/04-nodes-control.html", title: "控制：LoRA / ControlNet / IP-Adapter", group: "节点", status: "ready",
     desc: "让模型按你的风格、姿态、参考图来画；条件合并与分区。" },
-  { id: "05", file: "chapters/05-nodes-sampling.html", title: "高级采样与新模型节点", group: "节点", status: "todo",
+  { id: "05", file: "chapters/05-nodes-sampling.html", title: "高级采样与新模型节点", group: "节点", status: "ready",
     desc: "自定义采样、调度器、Guider，Flux / SD3 / Qwen-Image 等专用节点。" },
   { id: "06", file: "chapters/06-nodes-video.html", title: "视频、音频与 3D", group: "节点", status: "todo",
     desc: "Wan、HunyuanVideo、LTX 等视频工作流，音频与 3D 生成节点。" },

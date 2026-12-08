@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>高级采样与新模型节点 · ComfyUI 学习手册</title>
+<meta name="description" content="把 KSampler 拆开：SamplerCustomAdvanced、噪声、Guider、采样器、调度器与 sigmas；ModelSampling 与 shift；Flux、Flux Kontext、SD3.5、SDXL、Qwen-Image 的专用节点与加速手段。">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="05">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><span class="brand-mark">C</span>ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 05 章 · 节点</div>
+      <h1>高级采样与新模型节点</h1>
+      <p class="lead">KSampler 把「噪声、引导、算法、步数安排」打包成了一个节点。新模型的官方模板经常把它拆开，用 SamplerCustomAdvanced 加四个小节点。看懂这套拆分，就能读懂所有新模板，也能做到 KSampler 做不到的事。</p>
+      <div class="meta"><span>阅读约 35 分钟</span><span>实操约 50 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>能把一个 KSampler 等价改写成 SamplerCustomAdvanced + Noise + Guider + Sampler + Sigmas，并说出每一块对应 KSampler 的哪个参数。</li>
+          <li>理解 sigmas 是什么，会用 SplitSigmas 做分段采样。</li>
+          <li>知道 ModelSampling 系列节点和 <code>shift</code> 的作用，会根据画面问题调整它。</li>
+          <li>看到 Flux、Flux Kontext、SD3.5、SDXL、Qwen-Image 的官方模板，能说出每个专用节点在做什么。</li>
+          <li>知道几种常见的提速手段和各自的代价。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="split">1. 把 KSampler 拆开</h2>
+      <p>KSampler 的每个参数，在自定义采样里都对应一个独立节点：</p>
+      <div class="table-wrap"><table>
+        <tr><th>KSampler 里的</th><th>自定义采样里的</th><th>输出类型</th></tr>
+        <tr><td><code>seed</code></td><td>RandomNoise</td><td><code>NOISE</code></td></tr>
+        <tr><td><code>model</code> + <code>positive</code> + <code>negative</code> + <code>cfg</code></td><td>CFGGuider（或 BasicGuider）</td><td><code>GUIDER</code></td></tr>
+        <tr><td><code>sampler_name</code></td><td>KSamplerSelect</td><td><code>SAMPLER</code></td></tr>
+        <tr><td><code>scheduler</code> + <code>steps</code> + <code>denoise</code></td><td>BasicScheduler</td><td><code>SIGMAS</code></td></tr>
+        <tr><td><code>latent_image</code></td><td>直接接 SamplerCustomAdvanced</td><td><span class="type latent">LATENT</span></td></tr>
+      </table></div>
+      <p><strong>拆开的好处</strong>：每一块都能单独替换。比如把调度器换成手写的 sigmas、把 Guider 换成只用正向条件的 BasicGuider、把一次采样拆成两段分别用不同的模型。Flux、Wan 等官方模板就是这么写的。</p>
+      <p>以 Flux dev 官方模板为例：</p>
+<div class="tree">RandomNoise ───────────────────────────────────────────────► noise
+Load Diffusion Model ─► ModelSamplingFlux ─┬─► BasicGuider ──► guider
+CLIP Text Encode ─► FluxGuidance(3.5) ─────┘                         ├─► SamplerCustomAdvanced ─► VAE Decode
+KSamplerSelect(euler) ─────────────────────────────────────► sampler
+ModelSamplingFlux ─► BasicScheduler(simple, 20, 1.0) ──────► sigmas
+EmptySD3LatentImage ───────────────────────────────────────► latent_image</div>
+
+      <!-- ============================================================ -->
+      <h2 id="custom">2. 自定义采样节点</h2>
+
+      <h3 id="node-scadv">SamplerCustomAdvanced（自定义采样）</h3>
+      <p><strong>作用</strong>：按传进来的噪声、引导、算法、sigmas 做采样，本身没有参数。<br><strong>场景</strong>：Flux、Wan、HunyuanVideo 等官方模板；需要分段采样、自定义 sigmas 时。</p>
+      <p>输入：<code>NOISE</code> <code>GUIDER</code> <code>SAMPLER</code> <code>SIGMAS</code> <span class="type latent">LATENT</span>　输出：<span class="type latent">LATENT</span>（output） <span class="type latent">LATENT</span>（denoised_output）</p>
+      <p><code>output</code> 是正常结果，接 VAE Decode。<code>denoised_output</code> 是模型对「最终干净图」的预测，在分段采样的中途有用，一般不接。</p>
+      <p>还有一个旧版的 <strong>SamplerCustom</strong>，把噪声和 CFG 写在节点自己的参数里（<code>add_noise</code>、<code>noise_seed</code>、<code>cfg</code>），其余同上，老工作流里常见。</p>
+
+      <h3 id="node-noise">RandomNoise / DisableNoise（噪声）</h3>
+      <p><strong>作用</strong>：RandomNoise 按种子生成初始噪声；DisableNoise 不加噪声。<br><strong>场景</strong>：DisableNoise 用在分段采样的第二段，接着上一段剩下的噪声继续去噪，相当于 KSampler (Advanced) 的 <code>add_noise = disable</code>。</p>
+      <p>输出：<code>NOISE</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>noise_seed</code>（RandomNoise）</td><td>同 KSampler 的 <code>seed</code>，下面也有 <code>control_after_generate</code></td><td>—</td></tr>
+      </table></div>
+
+      <h3 id="node-guider">CFGGuider / BasicGuider（引导）</h3>
+      <p><strong>作用</strong>：决定模型怎么用条件来引导去噪。CFGGuider 用正负条件加 cfg，和 KSampler 一样；BasicGuider 只用一个条件，不算负向，相当于 cfg 固定为 1，速度快一倍。<br><strong>场景</strong>：Flux dev 用 BasicGuider（引导强度交给 FluxGuidance）；需要负向提示词的模型用 CFGGuider。</p>
+      <p>CFGGuider　输入：<span class="type model">MODEL</span> <span class="type cond">CONDITIONING</span>（positive、negative）　BasicGuider　输入：<span class="type model">MODEL</span> <span class="type cond">CONDITIONING</span>　输出：<code>GUIDER</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>cfg</code>（仅 CFGGuider）</td><td>同 KSampler 的 <code>cfg</code></td><td>见 <a href="02-nodes-core.html#node-ksampler">第 02 章 · KSampler</a></td></tr>
+      </table></div>
+
+      <h3 id="node-samplerselect">KSamplerSelect（选采样算法）</h3>
+      <p><strong>作用</strong>：从下拉框选一个采样算法，选项和 KSampler 的 <code>sampler_name</code> 一样。<br><strong>场景</strong>：自定义采样的标配。想调算法内部参数时，可以换成专门的节点，如 SamplerDPMPP_2M_SDE、SamplerEulerAncestral，能改 <code>eta</code>（每步注入多少新噪声，0 就等于不带随机性）和 <code>s_noise</code>（噪声强度）。</p>
+      <p>输出：<code>SAMPLER</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>sampler_name</code></td><td>采样算法</td><td>见 <a href="02-nodes-core.html#node-ksampler">第 02 章的 sampler 表</a></td></tr>
+      </table></div>
+
+      <h3 id="sigmas">sigmas 是什么</h3>
+      <p>sigma 是每一步的噪声强度。<strong>SIGMAS 就是一串从大到小的数</strong>，长度等于步数加一，例如 <code>[14.6, 9.7, 6.4, …, 0.03, 0]</code>。采样器按这串数一步一步把噪声降到 0。调度器（scheduler）的工作就是生成这串数：<code>karras</code> 在低噪声阶段排得更密（多花步数打磨细节），<code>simple</code> 更均匀。</p>
+      <p><code>denoise = 0.5</code> 其实就是只取这串数的后半段，所以图生图和分段采样在 sigmas 层面是同一件事。</p>
+
+      <h3 id="node-basicscheduler">BasicScheduler（调度器）</h3>
+      <p><strong>作用</strong>：按选定的调度算法生成 sigmas。<br><strong>场景</strong>：自定义采样的标配。</p>
+      <p>输入：<span class="type model">MODEL</span>（不同模型的噪声范围不同，所以要接模型）　输出：<code>SIGMAS</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>scheduler</code></td><td>调度算法，选项同 KSampler</td><td>新模型多用 <code>simple</code> / <code>beta</code></td></tr>
+        <tr><td><code>steps</code></td><td>步数</td><td>同 KSampler</td></tr>
+        <tr><td><code>denoise</code></td><td>去噪强度，小于 1 时只返回后段 sigmas</td><td>文生图 1.0</td></tr>
+      </table></div>
+      <p>其他生成 sigmas 的节点：<strong>KarrasScheduler</strong>、<strong>ExponentialScheduler</strong> 可以手调 <code>sigma_max</code>、<code>sigma_min</code>、<code>rho</code>（曲线弯曲程度），一般保持默认；<strong>AlignYourStepsScheduler</strong> 为 SD1.5 / SDXL 优化过步数安排，<code>model_type</code> 选对应家族，10 步左右就有不错的效果。</p>
+
+      <h3 id="node-splitsigmas">SplitSigmas（切分 sigmas）</h3>
+      <p><strong>作用</strong>：把一串 sigmas 在第 N 步切成两段。<br><strong>场景</strong>：分段采样。前段（高噪声，定构图）用一个模型或一组条件，后段（低噪声，补细节）换另一个。Wan 2.2 的高噪声 / 低噪声双模型就是这个思路（第 06 章）。</p>
+      <p>输入：<code>SIGMAS</code>　输出：<code>SIGMAS</code>（high_sigmas，前段） <code>SIGMAS</code>（low_sigmas，后段）</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>step</code></td><td>在第几步切开</td><td>总步数的 30%–60%</td></tr>
+      </table></div>
+      <p>接法：两个 SamplerCustomAdvanced，第一个用 high_sigmas，第二个用 low_sigmas、噪声换成 DisableNoise，latent_image 接第一个的 output。还有 <strong>SplitSigmasDenoise</strong>，按比例而不是步数来切。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="modelsampling">3. ModelSampling：调模型的噪声安排</h2>
+      <p>这组节点接在加载器和采样之间（MODEL 进、MODEL 出），改的是<strong>模型如何理解噪声强度</strong>。官方模板里经常出现，不懂的话很容易误删。</p>
+
+      <h3 id="node-msshift">ModelSamplingSD3 / ModelSamplingAuraFlow（shift）</h3>
+      <p><strong>作用</strong>：调整 <code>shift</code>，让采样在高噪声阶段多花时间还是在低噪声阶段多花时间。<br><strong>场景</strong>：SD3.5、Wan、HunyuanVideo 用 ModelSamplingSD3；Qwen-Image 等用 ModelSamplingAuraFlow。</p>
+      <p>输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>shift</code></td><td>越大，越多的步数用在高噪声阶段：构图更稳、大结构更清楚，但细节可能变少；越小则细节更多，构图更容易乱</td><td>SD3.5 约 3；Qwen-Image 约 3；Wan 视频约 5–8。以官方模板为准</td></tr>
+      </table></div>
+      <p><strong>怎么调</strong>：画面结构崩、肢体乱，加大 <code>shift</code>；画面平、缺细节、像糊了一层，减小 <code>shift</code>。</p>
+
+      <h3 id="node-msflux">ModelSamplingFlux</h3>
+      <p><strong>作用</strong>：Flux 版的 shift，会根据出图尺寸自动计算：图越大，shift 越大。<br><strong>场景</strong>：Flux dev 官方模板。</p>
+      <p>输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>max_shift</code> / <code>base_shift</code></td><td>大图和小图各用多少 shift，中间按像素数插值</td><td>默认约 1.15 / 0.5，一般不改</td></tr>
+        <tr><td><code>width</code> / <code>height</code></td><td>出图尺寸，用来计算 shift</td><td><strong>必须和 Empty Latent 的尺寸一致</strong></td></tr>
+      </table></div>
+
+      <h3 id="node-msdiscrete">ModelSamplingDiscrete（预测类型）</h3>
+      <p><strong>作用</strong>：告诉 ComfyUI 这个 SD 系模型是按哪种方式训练的。<br><strong>场景</strong>：用 <strong>v-prediction</strong> 模型（例如部分 SDXL 二次元模型的 v-pred 版本）时，模型页会提示要加这个节点；不加的话出图发灰、发白或全是噪点。</p>
+      <p>输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>sampling</code></td><td>预测类型：<code>eps</code>（普通模型）、<code>v_prediction</code>、<code>lcm</code> 等</td><td>按模型页说明</td></tr>
+        <tr><td><code>zsnr</code></td><td>零终端信噪比，v-pred 模型常要求开启</td><td>按模型页说明</td></tr>
+      </table></div>
+
+      <h3 id="node-cfgfix">RescaleCFG 与 PAG（引导修正）</h3>
+      <p><strong>作用</strong>：RescaleCFG 抵消高 cfg 带来的过曝、过饱和；PerturbedAttentionGuidance（PAG）给 SD 系模型额外增强结构和细节。<br><strong>场景</strong>：RescaleCFG 常和 v-pred 模型一起用；PAG 用在 SD1.5 / SDXL 上提升画面质感，代价是速度变慢。</p>
+      <p>输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>multiplier</code>（RescaleCFG）</td><td>修正程度</td><td>约 0.7</td></tr>
+        <tr><td><code>scale</code>（PAG）</td><td>增强强度，太大会出伪影</td><td>约 3；同时把 cfg 适当调低</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="flux">4. Flux 系列专用节点</h2>
+      <p>Flux 的模型文件和加载方式见 <a href="01-models.html#families">第 01 章 · 模型家族</a>。加载用 Load Diffusion Model + DualCLIPLoader（<code>type</code> 选 <code>flux</code>）+ Load VAE。</p>
+
+      <h3 id="node-fluxguidance">FluxGuidance（Flux 引导强度）</h3>
+      <p><strong>作用</strong>：Flux dev 是「蒸馏引导」模型，引导强度不靠 cfg，而是写进条件里。这个节点就是设置这个强度。<br><strong>场景</strong>：所有 Flux dev 系工作流，接在 CLIP Text Encode 和采样之间。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>guidance</code></td><td>引导强度。高了更贴提示词、对比更强，但更「AI 味」、塑料感；低了更自然、写实，但可能跑题</td><td>普通出图约 3.5；写实照片 2–3；Kontext 约 2.5；Flux Fill 约 30</td></tr>
+      </table></div>
+      <div class="callout warn"><div class="callout-title">Flux 的 cfg 保持 1</div>
+        <p>用 KSampler 跑 Flux dev 时，<code>cfg</code> 设 1，强度只靠 FluxGuidance 调。把 cfg 调高不但不会更好，还会慢一倍并且烧图。Flux schnell 是蒸馏到 4 步左右的版本，不需要 FluxGuidance。</p></div>
+
+      <h3 id="node-cliptextencodeflux">CLIPTextEncodeFlux</h3>
+      <p><strong>作用</strong>：给 Flux 的两个文本编码器分别写提示词，并直接设置 guidance。<br><strong>场景</strong>：想让 <code>clip_l</code> 吃短标签、<code>t5xxl</code> 吃完整句子时。大多数情况用普通的 CLIP Text Encode + FluxGuidance 就够了，两者效果基本一样。</p>
+      <p>输入：<span class="type clip">CLIP</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>clip_l</code> / <code>t5xxl</code></td><td>分别给两个编码器的文本</td><td>不确定就两个写一样的</td></tr>
+        <tr><td><code>guidance</code></td><td>同 FluxGuidance</td><td>3.5</td></tr>
+      </table></div>
+
+      <h3 id="node-kontext">Flux Kontext：ReferenceLatent + FluxKontextImageScale（指令编辑）</h3>
+      <p><strong>作用</strong>：Flux Kontext 是指令编辑模型：给一张图和一句话（「把背景换成海边」「让她戴上墨镜」），直接改图，不用画遮罩。ReferenceLatent 把参考图的潜空间加进条件；FluxKontextImageScale 把输入图缩放到 Kontext 偏好的尺寸。<br><strong>场景</strong>：改局部、换背景、换风格、保持人物一致的多次编辑。</p>
+      <p>ReferenceLatent　输入：<span class="type cond">CONDITIONING</span> <span class="type latent">LATENT</span>（参考图编码后）　输出：<span class="type cond">CONDITIONING</span><br>FluxKontextImageScale　输入：<span class="type image">IMAGE</span>　输出：<span class="type image">IMAGE</span></p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>Load Image</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>FluxKontextImageScale</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>VAE Encode</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-cond)"><b>ReferenceLatent</b><small>和指令提示词合并</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-cond)"><b>FluxGuidance</b><small>约 2.5</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>KSampler</b><small>cfg 1，denoise 1</small></div>
+      </div>
+      <p>提示词写<strong>要改什么</strong>，并说明哪些保持不变，例如「把她的衣服换成红色连衣裙，保持脸、发型和姿势不变」。多张参考图可以串联多个 ReferenceLatent。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="others">5. 其他模型的专用节点</h2>
+
+      <h3 id="node-sd35">SD3.5：TripleCLIPLoader</h3>
+      <p><strong>作用</strong>：SD3 / SD3.5 有三个文本编码器（<code>clip_l</code>、<code>clip_g</code>、<code>t5xxl</code>），用这个节点一次加载。<br><strong>场景</strong>：拆分加载 SD3.5 时。SD3.5 有带编码器的 Checkpoint 版本，用 Load Checkpoint 就不需要它。配 ModelSamplingSD3（shift 约 3）和 EmptySD3LatentImage，cfg 约 4–5。</p>
+      <p>输出：<span class="type clip">CLIP</span>　参数：三个编码器文件名。</p>
+
+      <h3 id="node-sdxlencode">SDXL：CLIPTextEncodeSDXL</h3>
+      <p><strong>作用</strong>：SDXL 的完整版提示词编码，除了文字，还能把「训练时的尺寸、裁切信息」作为条件。<br><strong>场景</strong>：一般用普通 CLIP Text Encode 就够了。只有想精细控制时才用它。</p>
+      <p>输入：<span class="type clip">CLIP</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>text_g</code> / <code>text_l</code></td><td>分别给两个编码器的文本</td><td>不确定就写一样的</td></tr>
+        <tr><td><code>width</code> / <code>height</code></td><td>假装原图是多大</td><td>大一些（如 4096）往往画面更精细</td></tr>
+        <tr><td><code>crop_w</code> / <code>crop_h</code></td><td>假装从原图哪里裁切</td><td>0，表示没裁切，主体更完整</td></tr>
+        <tr><td><code>target_width</code> / <code>target_height</code></td><td>目标尺寸</td><td>和出图尺寸一致</td></tr>
+      </table></div>
+
+      <h3 id="node-qwen">Qwen-Image 与 Qwen-Image-Edit</h3>
+      <p><strong>作用</strong>：Qwen-Image 中文理解好，能在图里写准确的中文；Qwen-Image-Edit 是对应的指令编辑模型，作用类似 Flux Kontext。<br><strong>场景</strong>：海报、带文字的设计图、中文提示词；用一句话改图。</p>
+      <p>文生图的组合：Load Diffusion Model + Load CLIP（<code>type</code> 选 <code>qwen_image</code>，编码器是 Qwen2.5-VL）+ Load VAE + ModelSamplingAuraFlow（shift 约 3）+ EmptySD3LatentImage（约 1328×1328）+ KSampler（约 20 步，cfg 约 2.5，<code>euler + simple</code>）。用 Lightning 加速 LoRA 时改成 4–8 步、cfg 1。</p>
+      <p>编辑用 <strong>TextEncodeQwenImageEdit</strong>（新版本是支持多张参考图的 <strong>TextEncodeQwenImageEditPlus</strong>）代替 CLIP Text Encode：</p>
+      <p>输入：<span class="type clip">CLIP</span> <span class="type vae">VAE</span>（可选） <span class="type image">IMAGE</span>（参考图，Plus 版最多 3 张）　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>prompt</code></td><td>编辑指令，中英文都可以</td><td>写清改什么、保留什么</td></tr>
+      </table></div>
+      <p>正向条件用这个节点（写指令、接参考图）；负向条件也可以用同一种节点，留空提示词。</p>
+
+      <div class="callout tip"><div class="callout-title">更多新模型</div>
+        <p>HiDream、Chroma、Lumina、HunyuanImage 等模型各有专用加载器或编码节点（比如 HiDream 要 QuadrupleCLIPLoader 加载四个编码器）。规律都一样：<strong>加载器按模型拆分、编码器 type 对上家族、按模板设置 ModelSampling 和采样参数</strong>。不用逐个记，遇到新模型从官方模板起步。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="speed">6. 提速手段</h2>
+      <div class="table-wrap"><table>
+        <tr><th>手段</th><th>怎么做</th><th>提速</th><th>代价</th></tr>
+        <tr><td>加速 LoRA / 蒸馏模型</td><td>Lightning、Hyper、Turbo 等 LoRA 或模型，配 LoraLoaderModelOnly，步数降到 4–8，cfg 降到 1</td><td>3–5 倍</td><td>多样性和细节略降；负向提示词失效</td></tr>
+        <tr><td>低精度</td><td>fp8 模型，或 <code>weight_dtype</code> 选 <code>fp8_e4m3fn_fast</code>（40 系及更新的 N 卡）</td><td>省显存，部分显卡更快</td><td>画质略降，见 <a href="01-models.html#precision">第 01 章 · 精度与量化</a></td></tr>
+        <tr><td>注意力加速</td><td>安装 SageAttention 等库，启动时加对应参数</td><td>约 1.2–2 倍</td><td>安装麻烦，依赖显卡和系统</td></tr>
+        <tr><td>编译</td><td>TorchCompileModel 节点</td><td>约 1.2–1.5 倍</td><td>第一次运行要等编译；改尺寸会重新编译</td></tr>
+        <tr><td>缓存加速</td><td>TeaCache、MagCache 等社区节点：相邻步变化小时跳过计算</td><td>约 1.5–2 倍</td><td>细节可能变少，阈值要调</td></tr>
+        <tr><td>BasicGuider</td><td>不需要负向时用 BasicGuider 或 cfg 1</td><td>2 倍</td><td>没有负向提示词</td></tr>
+      </table></div>
+      <p>采样中途想看进度，可以在设置里打开实时预览（Live Preview），用 TAESD 小模型预览更清楚，见 <a href="01-models.html#folders">第 01 章 · 目录</a>里的 <code>vae_approx/</code>。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>把一个 KSampler（seed 42、euler、karras、25 步、cfg 7、denoise 1）改写成自定义采样，需要哪几个节点、怎么设？</summary>
+          <div class="answer">RandomNoise（noise_seed 42）、CFGGuider（接 model、positive、negative，cfg 7）、KSamplerSelect（euler）、BasicScheduler（karras，25，denoise 1），全部接到 SamplerCustomAdvanced，latent_image 接 Empty Latent。</div></details>
+        <details><summary>sigmas 是什么？denoise 0.5 在 sigmas 上意味着什么？</summary>
+          <div class="answer">sigmas 是每一步的噪声强度，从大到小的一串数。denoise 0.5 就是只用这串数的后半段，从中等噪声开始去噪。</div></details>
+        <details><summary>Flux dev 出图太「AI 味」、塑料感强，应该调哪个参数？往哪个方向？</summary>
+          <div class="answer">调 FluxGuidance 的 <code>guidance</code>，从 3.5 降到 2–3。不要动 cfg，保持 1。</div></details>
+        <details><summary>Wan 视频的肢体经常扭曲、结构不稳，ModelSamplingSD3 的 shift 应该怎么调？</summary>
+          <div class="answer">调大。shift 越大，越多的步数用在高噪声阶段，大结构更稳定。代价是细节可能少一点。</div></details>
+        <details><summary>ModelSamplingFlux 的 width / height 填的和 Empty Latent 不一样，会怎样？</summary>
+          <div class="answer">不会报错，但 shift 是按错误的尺寸计算的，画面细节或构图稳定性会变差。应该保持一致。</div></details>
+        <details><summary>下载了一个 SDXL 的 v-pred 模型，出图一片灰白，怎么办？</summary>
+          <div class="answer">加 ModelSamplingDiscrete，<code>sampling</code> 选 <code>v_prediction</code>，按模型页说明决定是否打开 <code>zsnr</code>；必要时再加 RescaleCFG（约 0.7）。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="rewrite"><span class="task-text">把第 02 章的 KSampler 工作流改写成 SamplerCustomAdvanced 版本，同一个 seed 下确认两者出图一致。</span></li>
+        <li><input type="checkbox" data-task="split"><span class="task-text">用 SplitSigmas 把采样分成两段，第二段换用不同的提示词或 LoRA，观察构图保留、细节改变的效果。</span></li>
+        <li><input type="checkbox" data-task="template"><span class="task-text">打开 Flux 或 Qwen-Image 的官方模板，对着本章逐个说出每个节点的作用。</span></li>
+        <li><input type="checkbox" data-task="guidance"><span class="task-text">（Flux）固定 seed，FluxGuidance 取 2、3.5、5 出图对比；（Qwen-Image / SD3.5）ModelSampling 的 shift 取三个值出图对比。</span></li>
+        <li><input type="checkbox" data-task="edit"><span class="task-text">用 Flux Kontext 或 Qwen-Image-Edit 对一张图连续做两次修改（比如先换衣服、再换背景），检查人物是否保持一致。</span></li>
+        <li><input type="checkbox" data-task="speed"><span class="task-text">试一种提速手段（加速 LoRA 最简单），记录前后的耗时和画质差别。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>图像这条线基本学完了。第 06 章把同样的思路用到视频、音频和 3D 上：潜空间多了时间维度，节点也换成了对应的版本。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>
