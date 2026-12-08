@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ComfyUI 学习手册">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#262a45"/>
+      <stop offset="1" stop-color="#15172a"/>
+    </linearGradient>
+    <linearGradient id="w1" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#b39ddb"/>
+      <stop offset="1" stop-color="#ffa931"/>
+    </linearGradient>
+    <linearGradient id="w2" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffa931"/>
+      <stop offset="1" stop-color="#64b5f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <!-- 连线：一条逐步上升的工作流，寓意学习路径 -->
+  <path d="M19 45 C 27 45, 24 32, 32 32" fill="none" stroke="url(#w1)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 32 C 40 32, 37 19, 45 19" fill="none" stroke="url(#w2)" stroke-width="4" stroke-linecap="round"/>
+  <!-- 三个节点：MODEL → CONDITIONING → IMAGE -->
+  <circle cx="15" cy="45" r="8" fill="#b39ddb"/>
+  <circle cx="32" cy="32" r="8" fill="#ffa931"/>
+  <circle cx="49" cy="19" r="8" fill="#64b5f6"/>
+  <circle cx="15" cy="45" r="3" fill="#15172a"/>
+  <circle cx="32" cy="32" r="3" fill="#15172a"/>
+  <circle cx="49" cy="19" r="3" fill="#fff"/>
+</svg>

@@ -103,11 +103,7 @@ img, svg { max-width: 100%; }
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--text); }
 .brand:hover { text-decoration: none; }
-.brand-mark {
-  width: 26px; height: 26px; border-radius: 7px;
-  background: linear-gradient(135deg, var(--t-model), var(--t-image));
-  display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 700;
-}
+.brand-mark { width: 26px; height: 26px; border-radius: 7px; display: block; flex-shrink: 0; }
 .topbar .spacer { flex: 1; }
 .icon-btn {
   border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
