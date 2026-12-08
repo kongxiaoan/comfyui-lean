@@ -50,12 +50,15 @@
       </table></div>
       <p><strong>拆开的好处</strong>：每一块都能单独替换。比如把调度器换成手写的 sigmas、把 Guider 换成只用正向条件的 BasicGuider、把一次采样拆成两段分别用不同的模型。Flux、Wan 等官方模板就是这么写的。</p>
       <p>以 Flux dev 官方模板为例：</p>
-<div class="tree">RandomNoise ───────────────────────────────────────────────► noise
-Load Diffusion Model ─► ModelSamplingFlux ─┬─► BasicGuider ──► guider
-CLIP Text Encode ─► FluxGuidance(3.5) ─────┘                         ├─► SamplerCustomAdvanced ─► VAE Decode
-KSamplerSelect(euler) ─────────────────────────────────────► sampler
-ModelSamplingFlux ─► BasicScheduler(simple, 20, 1.0) ──────► sigmas
-EmptySD3LatentImage ───────────────────────────────────────► latent_image</div>
+<div class="tree">                                                          SamplerCustomAdvanced 的输入
+RandomNoise（seed） ─────────────────────────────────────► noise
+Load Diffusion Model ─► ModelSamplingFlux ─┬─► BasicGuider ► guider
+CLIP Text Encode ─► FluxGuidance（3.5） ────┘   （model + conditioning）
+                       ModelSamplingFlux ─► BasicScheduler（simple, 20, 1.0） ► sigmas
+KSamplerSelect（euler） ─────────────────────────────────► sampler
+EmptySD3LatentImage ─────────────────────────────────────► latent_image
+                                                          ↓
+                                       SamplerCustomAdvanced ─► VAE Decode ─► Save Image</div>
 
       <!-- ============================================================ -->
       <h2 id="custom">2. 自定义采样节点</h2>

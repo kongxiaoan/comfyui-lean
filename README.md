@@ -20,6 +20,7 @@ chapters/
   03-nodes-img2img.html  第 03 章 图生图、重绘与放大
   04-nodes-control.html  第 04 章 LoRA / ControlNet / IP-Adapter
   05-nodes-sampling.html 第 05 章 高级采样与新模型节点
+  06-nodes-video.html    第 06 章 视频、音频与 3D
   _template.html         新章节模板
 assets/
   css/main.css           全站样式（含深色模式、ComfyUI 数据类型色）
@@ -35,7 +36,7 @@ assets/
 | 03 | `chapters/03-nodes-img2img.html` | 图生图、重绘与放大 | 已完成 |
 | 04 | `chapters/04-nodes-control.html` | LoRA / ControlNet / IP-Adapter | 已完成 |
 | 05 | `chapters/05-nodes-sampling.html` | 高级采样与新模型节点 | 已完成 |
-| 06 | `chapters/06-nodes-video.html` | 视频、音频与 3D | 待编写 |
+| 06 | `chapters/06-nodes-video.html` | 视频、音频与 3D | 已完成 |
 | 07 | `chapters/07-nodes-utils.html` | 工具节点与社区节点包 | 待编写 |
 | 08 | `chapters/08-practice.html` | 综合实战 | 待编写 |
 

@@ -15,7 +15,7 @@ var CHAPTERS = [
     desc: "让模型按你的风格、姿态、参考图来画；条件合并与分区。" },
   { id: "05", file: "chapters/05-nodes-sampling.html", title: "高级采样与新模型节点", group: "节点", status: "ready",
     desc: "自定义采样、调度器、Guider，Flux / SD3 / Qwen-Image 等专用节点。" },
-  { id: "06", file: "chapters/06-nodes-video.html", title: "视频、音频与 3D", group: "节点", status: "todo",
+  { id: "06", file: "chapters/06-nodes-video.html", title: "视频、音频与 3D", group: "节点", status: "ready",
     desc: "Wan、HunyuanVideo、LTX 等视频工作流，音频与 3D 生成节点。" },
   { id: "07", file: "chapters/07-nodes-utils.html", title: "工具节点与社区节点包", group: "节点", status: "todo",
     desc: "Manager、Impact Pack、KJNodes、rgthree 等必装节点包，以及批处理与流程整理。" },

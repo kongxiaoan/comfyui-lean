@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频、音频与 3D · ComfyUI 学习手册</title>
+<meta name="description" content="视频生成的基本概念与 Wan 2.1 / 2.2、LTX、HunyuanVideo 工作流；视频读写、补帧；音频生成与读写；Hunyuan3D 生成 3D 模型；官方 API 节点。">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="06">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><span class="brand-mark">C</span>ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 06 章 · 节点</div>
+      <h1>视频、音频与 3D</h1>
+      <p class="lead">视频、音频、3D 的工作流和图像是同一套骨架：加载模型 → 编码条件 → 准备潜空间 → 采样 → 解码 → 保存。变的只是潜空间的形状（多了时间、变成声波、变成体素）和首尾两端的节点。</p>
+      <div class="meta"><span>阅读约 35 分钟</span><span>实操约 90 分钟（视频生成较慢）</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>能算清楚帧数、帧率、时长的关系，按模型要求填 <code>length</code>。</li>
+          <li>能搭出 Wan 的文生视频和图生视频工作流，看懂 Wan 2.2 的高噪声 / 低噪声双模型结构。</li>
+          <li>会读入、保存视频，会用补帧让视频更流畅，会从视频里取出某一帧。</li>
+          <li>知道音频生成和 3D 生成工作流的基本节点，能从官方模板跑通一个。</li>
+          <li>知道官方 API 节点是什么、要付什么代价。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="basics">1. 视频的基本概念</h2>
+      <p>在 ComfyUI 里，<strong>视频就是一批图片</strong>：VAE 解码后得到的 <span class="type image">IMAGE</span> 是一个「图片批次」，每一张是一帧，最后再按帧率合成视频文件。所以第 03 章里处理图片的节点（缩放、裁切、贴图）对视频帧同样有效。</p>
+      <div class="table-wrap"><table>
+        <tr><th>概念</th><th>含义</th><th>注意</th></tr>
+        <tr><td>帧数 <code>length</code></td><td>一共生成多少帧</td><td>每个模型有格式要求：Wan、HunyuanVideo 要求 4n+1（如 33、81、121），LTX 要求 8n+1（如 97）</td></tr>
+        <tr><td>帧率 fps</td><td>每秒播放多少帧，<strong>由模型训练时决定</strong>，不能随便改</td><td>Wan 2.1 和 Wan 2.2 14B 约 16，Wan 2.2 5B 约 24，LTX 约 24–25</td></tr>
+        <tr><td>时长</td><td>帧数 ÷ 帧率</td><td>Wan 2.1：81 帧 ÷ 16 ≈ 5 秒。想要更长，不要硬加帧数（会崩），用「接续」或补帧</td></tr>
+        <tr><td>分辨率</td><td>按模型规格：480p（如 832×480）或 720p（如 1280×720）</td><td>先用 480p 调好再出 720p，720p 慢好几倍</td></tr>
+      </table></div>
+      <div class="callout warn"><div class="callout-title">视频非常吃显存和时间</div>
+        <p>显存占用约等于「分辨率 × 帧数」。爆显存时依次尝试：降分辨率、减帧数、换 fp8 或 GGUF 模型（<a href="01-models.html#choose">第 01 章 · 按显存挑模型</a>）、解码改用 VAE Decode (Tiled) 并调小 <code>temporal_size</code>。生成一段 5 秒视频要几分钟到几十分钟，用加速 LoRA 能大幅缩短（第 05 章的<a href="05-nodes-sampling.html#speed">提速手段</a>）。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="wan">2. Wan 视频工作流</h2>
+      <p>Wan 是目前 ComfyUI 里最常用的开源视频模型。模型文件和目录见 <a href="01-models.html#families">第 01 章 · 模型家族</a>：扩散模型放 <code>diffusion_models/</code>，文本编码器 <code>umt5_xxl</code> 放 <code>text_encoders/</code>（Load CLIP 的 <code>type</code> 选 <code>wan</code>），VAE 放 <code>vae/</code>。</p>
+      <div class="table-wrap"><table>
+        <tr><th>版本</th><th>特点</th><th>关键节点</th></tr>
+        <tr><td>Wan 2.1 T2V / I2V（1.3B、14B）</td><td>单模型；I2V 还要 CLIP Vision（<code>clip_vision_h</code>）读参考图</td><td>EmptyHunyuanLatentVideo / WanImageToVideo</td></tr>
+        <tr><td>Wan 2.2 TI2V 5B</td><td>文生和图生合一，显存要求低，24 fps，用 Wan 2.2 专用 VAE</td><td>Wan22ImageToVideoLatent</td></tr>
+        <tr><td>Wan 2.2 A14B T2V / I2V</td><td>两个模型：高噪声模型定运动和构图，低噪声模型补细节</td><td>两个 KSampler (Advanced) 分段采样</td></tr>
+        <tr><td>Wan VACE、S2V、Animate 等</td><td>参考视频控制、音频驱动口型、动作迁移等扩展</td><td>各自的专用节点，按官方模板</td></tr>
+      </table></div>
+
+      <h3 id="node-emptyvideo">EmptyHunyuanLatentVideo（空白视频潜空间）</h3>
+      <p><strong>作用</strong>：视频版的 Empty Latent Image，多了帧数。<br><strong>场景</strong>：Wan 2.1 / 2.2 14B、HunyuanVideo 的文生视频。名字带 Hunyuan，但 Wan 也用它。</p>
+      <p>输入：无　输出：<span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>width</code> / <code>height</code></td><td>视频尺寸</td><td>480p：832×480（横）或 480×832（竖）</td></tr>
+        <tr><td><code>length</code></td><td>帧数，4n+1</td><td>33（试效果）、81（约 5 秒）</td></tr>
+        <tr><td><code>batch_size</code></td><td>一次生成几段</td><td>1</td></tr>
+      </table></div>
+
+      <h3 id="node-wani2v">WanImageToVideo（图生视频）</h3>
+      <p><strong>作用</strong>：把首帧图片编码进条件和潜空间，让视频从这张图开始动起来。<br><strong>场景</strong>：Wan 2.1 I2V、Wan 2.2 A14B I2V。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>（positive、negative） <span class="type vae">VAE</span> <code>CLIP_VISION_OUTPUT</code>（可选，Wan 2.1 要接） <span class="type image">IMAGE</span>（start_image，首帧）<br>输出：<span class="type cond">CONDITIONING</span>（positive、negative） <span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>width</code> / <code>height</code></td><td>视频尺寸，比例应和首帧一致</td><td>同上</td></tr>
+        <tr><td><code>length</code> / <code>batch_size</code></td><td>同上</td><td>81 / 1</td></tr>
+      </table></div>
+      <p>三个输出分别接 KSampler 的 positive、negative、latent_image，<strong>不再需要 Empty Latent</strong>。提示词描述<strong>动作和镜头</strong>（「她转身走向窗边，镜头缓慢推近」），画面内容已经由首帧决定了。</p>
+      <p>相关节点：<strong>WanFirstLastFrameToVideo</strong> 同时给首帧和尾帧，生成中间的过渡；<strong>Wan22ImageToVideoLatent</strong> 是 Wan 2.2 5B 用的版本，只输出潜空间（<code>start_image</code> 可选，不接就是文生视频）。</p>
+
+      <h3 id="wan22">Wan 2.2 A14B 的双模型分段采样</h3>
+      <p>A14B 有两个扩散模型文件（<code>high_noise</code> 和 <code>low_noise</code>），用第 02 章讲的 <a href="02-nodes-core.html#node-ksampleradv">KSampler (Advanced)</a> 分两段采样：</p>
+<div class="tree">高噪声模型 ─► ModelSamplingSD3（shift 约 8）─► KSampler (Advanced) 第 1 段
+                                         add_noise: enable, steps 20, start 0, end 10
+                                         return_with_leftover_noise: enable
+                                                │ LATENT
+低噪声模型 ─► ModelSamplingSD3（shift 约 8）─► KSampler (Advanced) 第 2 段
+                                         add_noise: disable, steps 20, start 10, end 10000
+                                         return_with_leftover_noise: disable
+                                                │
+                                           VAE Decode ─► CreateVideo ─► SaveVideo</div>
+      <p>两段的 <code>steps</code>、提示词、cfg 要一致，切换点一般在一半左右。用 4 步加速 LoRA 时，两个模型各挂对应的 high / low LoRA，总步数改成 4，切换点改成 2，cfg 改成 1。</p>
+
+      <h3 id="others">其他视频模型</h3>
+      <div class="table-wrap"><table>
+        <tr><th>模型</th><th>特点</th><th>专用节点</th></tr>
+        <tr><td>LTX-Video</td><td>速度很快，适合快速出草稿；帧数 8n+1</td><td>EmptyLTXVLatentVideo、LTXVImgToVideo、LTXVConditioning（设帧率）、LTXVScheduler</td></tr>
+        <tr><td>HunyuanVideo</td><td>画质好，显存要求高</td><td>EmptyHunyuanLatentVideo、HunyuanImageToVideo；文本编码器用 DualCLIPLoader，<code>type</code> 选 <code>hunyuan_video</code></td></tr>
+      </table></div>
+      <p>视频模型更新非常快，新模型出来先看官方模板和 Comfy-Org 的模型仓库。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="videoio">3. 视频读写与处理</h2>
+
+      <h3 id="node-createvideo">CreateVideo + SaveVideo（合成并保存视频）</h3>
+      <p><strong>作用</strong>：CreateVideo 把图片批次（可选加音频）按帧率合成视频；SaveVideo 保存为文件。<br><strong>场景</strong>：所有视频工作流的结尾。</p>
+      <p>CreateVideo　输入：<span class="type image">IMAGE</span> <code>AUDIO</code>（可选）　输出：<code>VIDEO</code><br>SaveVideo　输入：<code>VIDEO</code>　输出：无</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>fps</code>（CreateVideo）</td><td>帧率，<strong>要和模型帧率一致</strong>，否则视频变快或变慢</td><td>Wan 2.1 填 16</td></tr>
+        <tr><td><code>filename_prefix</code>（SaveVideo）</td><td>文件名前缀，同 Save Image</td><td><code>video/%date:yyyy-MM-dd%/wan</code></td></tr>
+        <tr><td><code>format</code> / <code>codec</code>（SaveVideo）</td><td>容器格式和编码</td><td><code>mp4</code> + <code>h264</code>，兼容性最好</td></tr>
+      </table></div>
+      <p>也可以保存成动图：<strong>SaveAnimatedWEBP</strong>（参数 <code>fps</code>、<code>lossless</code>、<code>quality</code>），方便直接在网页上预览。</p>
+
+      <h3 id="node-loadvideo">LoadVideo + GetVideoComponents（读入视频）</h3>
+      <p><strong>作用</strong>：读入一个视频文件，再拆成帧、音频和帧率。<br><strong>场景</strong>：视频转绘、给视频补帧或放大、从视频里提取姿势做 ControlNet、视频接续。</p>
+      <p>LoadVideo　输出：<code>VIDEO</code>　GetVideoComponents　输入：<code>VIDEO</code>　输出：<span class="type image">IMAGE</span>（所有帧） <code>AUDIO</code> <code>FLOAT</code>（fps）</p>
+      <p>需要更多控制（只读前 N 帧、跳帧、强制帧率），用社区节点包 <strong>ComfyUI-VideoHelperSuite</strong>：</p>
+      <div class="table-wrap"><table>
+        <tr><th>节点</th><th>关键参数</th><th>说明</th></tr>
+        <tr><td>Load Video (Upload)</td><td><code>force_rate</code>（强制帧率，0 不改）、<code>frame_load_cap</code>（最多读几帧，0 全读）、<code>skip_first_frames</code>（跳过开头几帧）、<code>select_every_nth</code>（每隔几帧取一帧）</td><td>读长视频时一定要设 <code>frame_load_cap</code>，否则内存撑爆</td></tr>
+        <tr><td>Video Combine</td><td><code>frame_rate</code>、<code>format</code>（如 <code>video/h264-mp4</code>、<code>image/gif</code>）、<code>crf</code>（画质，越小越清晰，约 19）、<code>loop_count</code>、<code>pingpong</code>（正放再倒放）</td><td>功能比 SaveVideo 多，老工作流里非常常见</td></tr>
+      </table></div>
+
+      <h3 id="node-imagefrombatch">ImageFromBatch（从批次里取帧）</h3>
+      <p><strong>作用</strong>：从图片批次里取出一段或一帧。<br><strong>场景</strong>：取视频的最后一帧，作为下一段图生视频的首帧，实现「接续」生成更长的视频；只处理视频的某一段。</p>
+      <p>输入：<span class="type image">IMAGE</span>　输出：<span class="type image">IMAGE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>batch_index</code></td><td>从第几帧开始，从 0 数</td><td>取 81 帧视频的最后一帧填 80</td></tr>
+        <tr><td><code>length</code></td><td>取几帧</td><td>1</td></tr>
+      </table></div>
+
+      <h3 id="node-rife">补帧：RIFE VFI（社区节点 ComfyUI-Frame-Interpolation）</h3>
+      <p><strong>作用</strong>：在相邻两帧之间插入计算出的中间帧，让视频更流畅。<br><strong>场景</strong>：Wan 的 16 fps 视频补到 32 fps；比直接生成更多帧便宜得多。</p>
+      <p>输入：<span class="type image">IMAGE</span>（所有帧）　输出：<span class="type image">IMAGE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>ckpt_name</code></td><td>RIFE 模型版本，首次使用自动下载</td><td>选最新的 <code>rife4x</code> 版本</td></tr>
+        <tr><td><code>multiplier</code></td><td>帧数倍数</td><td>2；保存时帧率也要乘 2</td></tr>
+        <tr><td><code>clear_cache_after_n_frames</code></td><td>每处理多少帧清一次显存</td><td>爆显存时调小</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="audio">4. 音频</h2>
+      <p>音频潜空间是一段「压缩过的声波」，流程同样是条件 → 空白潜空间 → 采样 → 解码。</p>
+
+      <h3 id="node-audioio">LoadAudio / SaveAudio / PreviewAudio（音频读写）</h3>
+      <p><strong>作用</strong>：从 <code>input/</code> 读入音频；保存到 <code>output/</code>；在画布上试听。<br><strong>场景</strong>：给视频配音乐、音频驱动口型的输入、保存生成结果。</p>
+      <p>LoadAudio　输出：<code>AUDIO</code>　SaveAudio / PreviewAudio　输入：<code>AUDIO</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>filename_prefix</code>（SaveAudio）</td><td>同 Save Image</td><td>—</td></tr>
+      </table></div>
+      <p>把音频接到 CreateVideo 的 <code>audio</code> 口，就能把音乐合进视频。</p>
+
+      <h3 id="node-audiogen">音频生成：Stable Audio、ACE-Step</h3>
+      <div class="table-wrap"><table>
+        <tr><th>模型</th><th>擅长</th><th>关键节点和参数</th></tr>
+        <tr><td>Stable Audio Open</td><td>音效、短配乐（约 47 秒以内）</td><td><strong>EmptyLatentAudio</strong>（<code>seconds</code> 时长）；<strong>ConditioningStableAudio</strong>（<code>seconds_start</code> / <code>seconds_total</code>，要和时长一致）；文本编码器 <code>t5_base</code>，<code>type</code> 选 <code>stable_audio</code></td></tr>
+        <tr><td>ACE-Step</td><td>带歌词的完整歌曲</td><td><strong>TextEncodeAceStepAudio</strong>（<code>tags</code> 风格标签，如「pop, female vocal, 120bpm」；<code>lyrics</code> 歌词，用 [verse]、[chorus] 分段；<code>lyrics_strength</code> 歌词强度）；<strong>EmptyAceStepLatentAudio</strong>（<code>seconds</code>）</td></tr>
+      </table></div>
+      <p>解码都用 <strong>VAE Decode Audio</strong>（输入 LATENT 和 VAE，输出 AUDIO）。采样参数差别较大，按官方模板设置。语音合成（TTS、声音克隆）目前主要靠社区节点包，在 Manager 里搜索 TTS 即可找到常用的几个。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="3d">5. 3D</h2>
+      <p>官方节点支持 <strong>Hunyuan3D 2</strong>：输入一张（或前后左右几张）物体图片，生成 3D 网格模型。潜空间变成了三维体素，解码后要再转成网格。</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>Load Image</b><small>白底物体图</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-cond)"><b>CLIP Vision Encode</b><br><b>Hunyuan3Dv2Conditioning</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>EmptyLatentHunyuan3Dv2</b><br><b>KSampler</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-vae)"><b>VAEDecodeHunyuan3D</b><small>得到体素</small></div><span class="arrow">→</span>
+        <div class="step"><b>VoxelToMesh</b><small>体素转网格</small></div><span class="arrow">→</span>
+        <div class="step"><b>SaveGLB</b><small>导出 .glb</small></div>
+      </div>
+      <div class="table-wrap"><table>
+        <tr><th>节点</th><th>作用</th><th>关键参数</th></tr>
+        <tr><td>Hunyuan3Dv2Conditioning</td><td>把图像编码结果变成正负条件；多视角版本是 Hunyuan3Dv2ConditioningMultiView</td><td>无</td></tr>
+        <tr><td>EmptyLatentHunyuan3Dv2</td><td>空白 3D 潜空间</td><td><code>resolution</code>：潜空间大小，越大越精细越慢，保持模板默认值</td></tr>
+        <tr><td>VAEDecodeHunyuan3D</td><td>解码成体素</td><td><code>octree_resolution</code>：体素精度，越大越精细越吃显存；<code>num_chunks</code>：分批解码，爆显存时调小</td></tr>
+        <tr><td>VoxelToMesh / VoxelToMeshBasic</td><td>体素转三角网格</td><td><code>threshold</code>：表面阈值，模型有破洞就调低，有多余碎块就调高</td></tr>
+        <tr><td>SaveGLB / Preview3D</td><td>导出 glb 文件 / 在画布上旋转查看</td><td><code>filename_prefix</code></td></tr>
+      </table></div>
+      <p>输入图片最好是<strong>白底或透明底、主体完整、无遮挡</strong>的物体，可以先用第 07 章的去背景节点处理。官方节点主要生成白模（没有贴图），贴图需要社区节点或 API 节点。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="api">6. 官方 API 节点</h2>
+      <p>ComfyUI 内置了一批调用闭源商业模型的 <strong>API 节点</strong>：视频有 Kling、Veo、Luma 等，图像有 GPT Image、Flux Pro 等，3D 有 Tripo、Rodin 等。节点用法和本地节点一样，可以和本地节点混搭（例如本地出首帧、API 生成视频、本地补帧放大）。</p>
+      <div class="callout warn"><div class="callout-title">API 节点会花钱</div>
+        <p>API 节点在云端运行，需要登录 Comfy 账号并购买额度，每次运行按次扣费；图片会上传到第三方服务。涉及公司素材或用户数据时，先确认是否允许上传。纯本地运行的话，不要使用这类节点。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="errors">7. 常见问题</h2>
+      <div class="table-wrap"><table>
+        <tr><th>现象</th><th>最可能的原因</th><th>怎么办</th></tr>
+        <tr><td>视频播放速度明显偏快或偏慢</td><td>保存时的帧率和模型帧率不一致</td><td>CreateVideo 的 <code>fps</code> 按模型填；补帧后要乘倍数</td></tr>
+        <tr><td>视频后半段崩坏、画面重复</td><td>帧数超出模型训练长度</td><td>回到推荐帧数；要长视频用接续或补帧</td></tr>
+        <tr><td>采样阶段爆显存</td><td>分辨率或帧数太高</td><td>降到 480p、减帧数、换 fp8 / GGUF</td></tr>
+        <tr><td>采样完成，解码时爆显存</td><td>一次解码的帧太多</td><td>VAE Decode (Tiled)，调小 <code>tile_size</code> 和 <code>temporal_size</code></td></tr>
+        <tr><td>图生视频第一帧和输入图不像</td><td>尺寸比例和输入图不一致，图被拉伸或裁切</td><td><code>width</code> / <code>height</code> 按输入图比例设置</td></tr>
+        <tr><td>Wan 2.2 A14B 结果模糊、没细节</td><td>只跑了高噪声段，或第二段 <code>add_noise</code> 没关</td><td>按第 2 节的分段设置核对</td></tr>
+        <tr><td>3D 模型有破洞或多余碎块</td><td>阈值不合适，或输入图背景杂乱</td><td>调 <code>threshold</code>；输入图先去背景</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>用 Wan 2.1 生成一段约 3 秒的视频，length 填多少？保存时 fps 填多少？</summary>
+          <div class="answer">Wan 2.1 是 16 fps，3 秒约 48 帧，要满足 4n+1，填 49。保存时 fps 填 16。</div></details>
+        <details><summary>图生视频的工作流里，为什么不再需要 EmptyHunyuanLatentVideo？</summary>
+          <div class="answer">WanImageToVideo 自己会输出带首帧信息的 LATENT，直接接 KSampler 的 latent_image。</div></details>
+        <details><summary>Wan 2.2 A14B 的两个 KSampler (Advanced)，add_noise 和 return_with_leftover_noise 分别怎么设？</summary>
+          <div class="answer">第一段（高噪声模型）：add_noise enable，return_with_leftover_noise enable。第二段（低噪声模型）：add_noise disable，return_with_leftover_noise disable。两段 steps 一样，第一段的 end 等于第二段的 start。</div></details>
+        <details><summary>想得到一段 10 秒的 Wan 视频，有哪些做法？</summary>
+          <div class="answer">一是接续：生成第一段后，用 ImageFromBatch 取最后一帧作为下一段图生视频的首帧，再把两段拼起来。二是补帧：生成较少的帧，用 RIFE 插帧。直接把 length 加到 161 容易崩。</div></details>
+        <details><summary>16 fps 的视频用 RIFE 补了 2 倍帧，保存时 fps 要改成多少？如果不改会怎样？</summary>
+          <div class="answer">改成 32。不改的话帧数翻倍、帧率不变，视频会变成慢动作，时长也翻倍。</div></details>
+        <details><summary>公司的产品图能不能直接用 Kling API 节点生成视频？要注意什么？</summary>
+          <div class="answer">技术上可以，但 API 节点会把图片上传到第三方服务并按次扣费。先确认公司是否允许这些素材上传，以及费用由谁承担。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="t2v"><span class="task-text">用官方模板跑通一个 Wan 文生视频（显存小就用 Wan 2.1 1.3B 或 Wan 2.2 5B），先用 33 帧、480p 试，确认能出视频。</span></li>
+        <li><input type="checkbox" data-task="i2v"><span class="task-text">用自己第 02–05 章生成的一张图做图生视频，提示词只写动作和镜头。</span></li>
+        <li><input type="checkbox" data-task="fps"><span class="task-text">同一段视频分别用正确帧率和两倍帧率保存，对比播放速度。</span></li>
+        <li><input type="checkbox" data-task="extend"><span class="task-text">用 ImageFromBatch 取最后一帧，再生成一段，把两段拼成一个更长的视频。</span></li>
+        <li><input type="checkbox" data-task="rife"><span class="task-text">安装 ComfyUI-Frame-Interpolation，用 RIFE 把一段视频补到两倍帧率。</span></li>
+        <li><input type="checkbox" data-task="audio3d"><span class="task-text">从官方模板跑通一个音频生成（Stable Audio 或 ACE-Step）或一个 Hunyuan3D 生成，二选一。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>工作流越搭越大，节点越来越多。第 07 章介绍让工作流更好搭、更好管的工具节点，以及几乎人人必装的社区节点包。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>
