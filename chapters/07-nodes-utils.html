@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工具节点与社区节点包 · ComfyUI 学习手册</title>
+<meta name="description" content="让工作流好搭、好管、好复用：整理画布的官方工具节点、子图、批处理；Manager 与常用社区节点包（rgthree、Impact Pack、Ultimate SD Upscale、KJNodes 等）及安全注意事项。">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="07">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><img class="brand-mark" src="../assets/img/logo.svg" alt="">ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 07 章 · 节点</div>
+      <h1>工具节点与社区节点包</h1>
+      <p class="lead">前几章的节点负责「出图」，这一章的节点负责「让工作流好用」：画布整齐、参数集中、批量运行、自动修脸、分块放大。大部分来自社区节点包，所以也讲怎么安全地装和管理它们。</p>
+      <div class="meta"><span>阅读约 30 分钟</span><span>实操约 60 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>会用 Manager 安装、更新社区节点包，打开别人的工作流时能一键补齐缺失的节点。</li>
+          <li>能用分组、子图、Reroute、Set/Get 把一个几十个节点的工作流整理得一眼能看懂。</li>
+          <li>会把常改的参数集中到一处，会批量处理一个文件夹里的图片。</li>
+          <li>会用 FaceDetailer 自动修脸、用 Ultimate SD Upscale 分块放大。</li>
+          <li>知道社区节点的安全风险，以及装节点、升级前该做什么。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="manager">1. Manager：管理社区节点</h2>
+      <p>ComfyUI-Manager 是装其他节点包的入口。Desktop 版和新版本的 ComfyUI 已经开始内置它；便携版、手动安装的老版本需要先把它克隆到 <code>custom_nodes/</code> 目录。</p>
+      <div class="table-wrap"><table>
+        <tr><th>功能</th><th>用途</th></tr>
+        <tr><td><strong>Custom Nodes Manager</strong></td><td>搜索、安装、更新、禁用、卸载节点包</td></tr>
+        <tr><td><strong>Install Missing Custom Nodes</strong></td><td>打开别人的工作流，画布上出现红色的「缺失节点」时，用它一键找出并安装对应的节点包</td></tr>
+        <tr><td><strong>Model Manager</strong></td><td>浏览并下载常用模型，自动放进正确的目录</td></tr>
+        <tr><td><strong>Update All / Update ComfyUI</strong></td><td>一键更新。<strong>更新前先做快照</strong>，见第 6 节</td></tr>
+        <tr><td><strong>Snapshot Manager</strong></td><td>保存当前所有节点包的版本，更新出问题时一键回滚</td></tr>
+      </table></div>
+      <p>装完节点包要<strong>重启 ComfyUI</strong>，再刷新浏览器页面。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="canvas">2. 整理画布：官方工具</h2>
+
+      <h3 id="node-reroute">Reroute（转接点）</h3>
+      <p><strong>作用</strong>：连线的中转点，本身不处理数据。<br><strong>场景</strong>：长连线横穿整个画布时，用几个 Reroute 把线沿着边缘绕开；一个输出要连到很多地方时，从 Reroute 统一分出去。</p>
+      <p>输入输出：任意类型，和接进来的一样。没有参数。在连线上按住 <code>Alt</code>（或 <code>Shift</code>）拖动也能直接生成。</p>
+
+      <h3 id="node-note">Note / Markdown Note（注释）</h3>
+      <p><strong>作用</strong>：在画布上写说明文字，不参与运行。<br><strong>场景</strong>：写清楚「这个工作流要哪些模型、放哪个目录」「这几个参数怎么调」。分享工作流时尤其要写。Markdown Note 支持标题、列表、链接。</p>
+
+      <h3 id="groups">分组与子图</h3>
+      <div class="table-wrap"><table>
+        <tr><th>工具</th><th>怎么做</th><th>用途</th></tr>
+        <tr><td><strong>分组（Group）</strong></td><td>选中若干节点按 <code>Ctrl+G</code>，或右键空白处新建分组；双击标题改名</td><td>按功能把节点框起来：「加载模型」「提示词」「放大」。拖动分组会带着里面的节点一起走</td></tr>
+        <tr><td><strong>子图（Subgraph）</strong></td><td>选中若干节点，右键选「转换为子图」</td><td>把一堆节点折叠成一个节点，只露出需要的输入输出；双击进入编辑。适合把「高清修复」「修脸」这类模块封装复用</td></tr>
+        <tr><td><strong>节点颜色</strong></td><td>右键节点 → Colors</td><td>约定颜色含义，比如绿色 = 需要经常改的参数</td></tr>
+        <tr><td><strong>Bypass / Mute</strong></td><td><code>Ctrl+B</code> / <code>Ctrl+M</code></td><td>临时关掉某个模块，见 <a href="02-nodes-core.html#ops">第 02 章 · 运行与画布操作</a></td></tr>
+      </table></div>
+
+      <h3 id="node-primitive">参数集中：把输入框变成输入口</h3>
+      <p><strong>作用</strong>：节点上的参数（输入框、下拉框）都可以改成从外部接入。新版本界面里每个参数旁边直接有输入口；老版本要右键选 Convert Widget to Input。<br><strong>场景</strong>：两个 KSampler 用同一个 seed、多处用同一个尺寸。在一处设置，连到所有需要的地方，改一次全部生效。</p>
+      <p>常用的数值来源节点：<strong>Primitive</strong>（从参数输入口拖出线到空白处，选 Primitive，会自动匹配类型），以及 <strong>Int / Float / String / Boolean</strong> 等基础类型节点。官方还有字符串拼接、替换等处理文本的节点，可以用来拼提示词和文件名。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="batch">3. 批次与批量运行</h2>
+      <p>「批次」和「批量」是两件事：</p>
+      <ul>
+        <li><strong>批次（batch）</strong>：一次运行里同时处理多张图，如 <code>batch_size = 4</code>。快，但吃显存。</li>
+        <li><strong>批量运行</strong>：把同一个工作流排队跑很多次，每次参数不同。慢一点，但显存占用不变。</li>
+      </ul>
+
+      <h3 id="run-modes">运行按钮的批量设置</h3>
+      <p>运行按钮旁边可以设置<strong>运行次数</strong>（batch count）：设成 10，就会把工作流排队 10 次，配合 seed 的 <code>randomize</code> 或 <code>increment</code>，一次出 10 张不同的图。下拉菜单里还有两种运行模式：</p>
+      <div class="table-wrap"><table>
+        <tr><th>模式</th><th>行为</th><th>适合</th></tr>
+        <tr><td>Run</td><td>点一次跑一次（或跑设定的次数）</td><td>默认</td></tr>
+        <tr><td>Run (On Change)</td><td>工作流有改动就自动运行</td><td>边调参数边看结果</td></tr>
+        <tr><td>Run (Instant)</td><td>跑完一次立刻再跑，直到手动停止</td><td>无限抽卡</td></tr>
+      </table></div>
+
+      <h3 id="node-latentbatch">LatentFromBatch / RepeatLatentBatch（处理潜空间批次）</h3>
+      <p><strong>作用</strong>：LatentFromBatch 从一批潜空间里取出某几张；RepeatLatentBatch 把一张复制成多张。<br><strong>场景</strong>：<code>batch_size = 4</code> 出了 4 张，只想对第 3 张做高清修复；同一张图生图要出多个变体。</p>
+      <p>输入：<span class="type latent">LATENT</span>　输出：<span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>batch_index</code> / <code>length</code>（LatentFromBatch）</td><td>从第几张开始（从 0 数）、取几张</td><td>取第 3 张：2 / 1</td></tr>
+        <tr><td><code>amount</code>（RepeatLatentBatch）</td><td>复制成几张</td><td>2–4</td></tr>
+      </table></div>
+      <p>图片也有对应的节点：ImageFromBatch（<a href="06-nodes-video.html#node-imagefrombatch">第 06 章</a>）、RepeatImageBatch，以及把两张图合成一个批次的 Batch Images。</p>
+
+      <h3 id="node-loadfolder">批量处理文件夹：Load Images From Folder（社区节点）</h3>
+      <p><strong>作用</strong>：一次读入一个文件夹里的所有图片。<br><strong>场景</strong>：给 100 张商品图统一换背景、统一放大。官方的 Load Image 只能读一张，需要社区节点：KJNodes 的 <strong>Load Images From Folder (KJ)</strong>、VideoHelperSuite 的 <strong>Load Images (Path)</strong> 或 Inspire Pack 的 <strong>Load Image Batch From Dir</strong>。</p>
+      <p>输入：无　输出：<span class="type image">IMAGE</span>（批次） <span class="type mask">MASK</span> 等</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>folder</code> / <code>directory</code></td><td>文件夹的绝对路径</td><td>—</td></tr>
+        <tr><td><code>image_load_cap</code></td><td>最多读几张，0 表示全部</td><td>先填 2–3 张试效果</td></tr>
+        <tr><td><code>start_index</code> / <code>skip_first_images</code></td><td>从第几张开始</td><td>分批处理时用</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">尺寸不同的图片怎么办</div>
+        <p>一个批次里的图片必须同样大小。尺寸不一时，要么用节点统一缩放裁切，要么改用「一次处理一张」的方式：有些加载节点提供 <code>incremental_image</code> 之类的模式，每运行一次读下一张，配合运行次数批量跑。大批量的生产任务，更适合用第 08 章的 API 方式由脚本逐张提交。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="images">4. 常用图片工具节点（官方）</h2>
+      <div class="table-wrap"><table>
+        <tr><th>节点</th><th>作用</th><th>关键参数</th></tr>
+        <tr><td><strong>ImageCrop</strong></td><td>按矩形裁切</td><td><code>width</code>、<code>height</code>、<code>x</code>、<code>y</code></td></tr>
+        <tr><td><strong>ImageBlend</strong></td><td>两张图按比例混合</td><td><code>blend_factor</code>（0–1）、<code>blend_mode</code>（normal、multiply、screen、overlay 等）</td></tr>
+        <tr><td><strong>Image Stitch</strong></td><td>把两张图上下或左右拼在一起</td><td><code>direction</code>、<code>match_image_size</code>、<code>spacing_width</code></td></tr>
+        <tr><td><strong>ImageInvert</strong></td><td>反色</td><td>无</td></tr>
+        <tr><td><strong>Image Sharpen / Blur</strong></td><td>锐化、模糊</td><td><code>sharpen_radius</code> / <code>blur_radius</code>、<code>sigma</code>、<code>alpha</code></td></tr>
+        <tr><td><strong>ImageCompositeMasked</strong></td><td>按遮罩贴图</td><td>见 <a href="03-nodes-img2img.html#node-imagecomposite">第 03 章</a></td></tr>
+      </table></div>
+      <p>参数名随版本可能略有不同，以本地节点为准。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="packs">5. 常用社区节点包</h2>
+      <p>下表是装机量大、长期维护、教程里出现频率高的节点包。前面章节讲过的会注明，本节只展开没讲过的几个关键节点。</p>
+      <div class="table-wrap"><table>
+        <tr><th>节点包</th><th>用途</th><th>代表节点</th></tr>
+        <tr><td><strong>rgthree-comfy</strong></td><td>工作流体验：多 LoRA、种子、批量开关模块、对比图</td><td>Power Lora Loader、Seed、Fast Groups Bypasser、Image Comparer</td></tr>
+        <tr><td><strong>ComfyUI-Impact-Pack</strong>（+ Impact-Subpack）</td><td>检测 + 局部重绘：自动修脸、修手</td><td>FaceDetailer、UltralyticsDetectorProvider、SAMLoader</td></tr>
+        <tr><td><strong>ComfyUI_UltimateSDUpscale</strong></td><td>分块放大，放到 4K 也不爆显存</td><td>Ultimate SD Upscale</td></tr>
+        <tr><td><strong>ComfyUI-KJNodes</strong></td><td>大量实用小工具：无线连线、缩放、调色、读文件夹</td><td>Set / Get、Resize Image、Color Match、Load Images From Folder</td></tr>
+        <tr><td><strong>comfyui_controlnet_aux</strong></td><td>ControlNet 预处理器</td><td>见 <a href="04-nodes-control.html#node-preprocessor">第 04 章</a></td></tr>
+        <tr><td><strong>ComfyUI_IPAdapter_plus</strong></td><td>IP-Adapter</td><td>见 <a href="04-nodes-control.html#node-ipadapter">第 04 章</a></td></tr>
+        <tr><td><strong>ComfyUI-VideoHelperSuite</strong></td><td>视频读写</td><td>见 <a href="06-nodes-video.html#node-loadvideo">第 06 章</a></td></tr>
+        <tr><td><strong>ComfyUI-Frame-Interpolation</strong></td><td>视频补帧</td><td>见 <a href="06-nodes-video.html#node-rife">第 06 章</a></td></tr>
+        <tr><td><strong>ComfyUI-GGUF</strong></td><td>加载 GGUF 量化模型</td><td>见 <a href="01-models.html#precision">第 01 章</a></td></tr>
+        <tr><td><strong>ComfyUI-WanVideoWrapper</strong></td><td>Wan 视频的进阶封装，最新功能和省显存选项（如 block swap）</td><td>WanVideo 系列节点</td></tr>
+        <tr><td><strong>ComfyUI-RMBG</strong> 等</td><td>去背景（RMBG、BiRefNet 等模型）</td><td>RMBG、BiRefNet</td></tr>
+        <tr><td><strong>ComfyUI-segment-anything-2</strong> 等</td><td>SAM 2 分割：点一下或框一下，自动生成遮罩</td><td>SAM2 系列节点</td></tr>
+        <tr><td><strong>ComfyUI-Custom-Scripts</strong></td><td>界面增强：提示词自动补全、显示文本</td><td>Show Text</td></tr>
+        <tr><td><strong>ComfyUI-Crystools</strong></td><td>在界面上实时显示 CPU、内存、显存占用</td><td>资源监视条</td></tr>
+        <tr><td><strong>ComfyUI-Easy-Use</strong></td><td>把常用组合封装成少数几个大节点，适合想少连线的人</td><td>easy 系列节点</td></tr>
+      </table></div>
+      <p>老教程里还常见 <strong>WAS Node Suite</strong>，它已停止维护，新工作流尽量用其他包里的替代节点。</p>
+
+      <h3 id="node-powerlora">Power Lora Loader（rgthree）</h3>
+      <p><strong>作用</strong>：一个节点里管理任意多个 LoRA，每个都能单独开关、调强度。<br><strong>场景</strong>：替代一长串 Load LoRA（<a href="04-nodes-control.html#node-loraloader">第 04 章</a>），试不同 LoRA 组合时不用改连线。</p>
+      <p>输入：<span class="type model">MODEL</span> <span class="type clip">CLIP</span>（可选）　输出：<span class="type model">MODEL</span> <span class="type clip">CLIP</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td>每一行的开关</td><td>临时启用 / 停用这个 LoRA</td><td>—</td></tr>
+        <tr><td>每一行的强度</td><td>同 <code>strength_model</code>；右键可分开设置模型和 CLIP 强度</td><td>0.6–1.0</td></tr>
+      </table></div>
+
+      <h3 id="node-rgthree-misc">Seed / Fast Groups Bypasser / Image Comparer（rgthree）</h3>
+      <div class="table-wrap"><table>
+        <tr><th>节点</th><th>作用</th><th>用法</th></tr>
+        <tr><td><strong>Seed</strong></td><td>独立的种子节点，带「随机」「上一个」按钮</td><td>输出接所有 KSampler 的 seed 输入口，统一控制；填 -1 表示每次随机</td></tr>
+        <tr><td><strong>Fast Groups Bypasser</strong></td><td>为画布上的每个分组生成一个开关</td><td>一个节点里集中开关「放大」「修脸」「ControlNet」等模块</td></tr>
+        <tr><td><strong>Image Comparer</strong></td><td>两张图叠在一起，拖动滑块对比</td><td>对比放大前后、修脸前后</td></tr>
+      </table></div>
+
+      <h3 id="node-facedetailer">FaceDetailer（Impact Pack，自动修脸）</h3>
+      <p><strong>作用</strong>：自动检测图里的人脸，把每张脸裁出来放大、局部重绘，再贴回原图。<br><strong>场景</strong>：全身照、合影里的小脸经常画崩，接在 VAE Decode 后面自动修。换检测模型也能修手、修人。</p>
+      <p>输入：<span class="type image">IMAGE</span> <span class="type model">MODEL</span> <span class="type clip">CLIP</span> <span class="type vae">VAE</span> <span class="type cond">CONDITIONING</span>（positive、negative） <code>BBOX_DETECTOR</code> <code>SAM_MODEL</code>（可选）<br>输出：<span class="type image">IMAGE</span>（修好的图）以及裁出来的脸、遮罩等</p>
+      <p>检测器来自 <strong>UltralyticsDetectorProvider</strong>（在 Impact-Subpack 里），<code>model_name</code> 选 <code>bbox/face_yolov8m.pt</code> 修脸、<code>bbox/hand_yolov8s.pt</code> 修手，模型放在 <code>models/ultralytics/bbox/</code>。</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>guide_size</code></td><td>脸被裁出来后放大到多大再重绘</td><td>SD1.5 约 512；SDXL / Flux 约 1024</td></tr>
+        <tr><td><code>max_size</code></td><td>放大的上限</td><td>约 1024</td></tr>
+        <tr><td><code>steps</code> / <code>cfg</code> / <code>sampler_name</code> / <code>scheduler</code></td><td>重绘用的采样参数，同 KSampler</td><td>和主采样一致</td></tr>
+        <tr><td><code>denoise</code></td><td>重绘强度</td><td>0.3–0.5；太高会换脸</td></tr>
+        <tr><td><code>feather</code></td><td>贴回时边缘羽化</td><td>约 5；有接缝就加大</td></tr>
+        <tr><td><code>bbox_threshold</code></td><td>检测置信度阈值</td><td>0.5；漏检就降低，误检就提高</td></tr>
+        <tr><td><code>bbox_dilation</code> / <code>bbox_crop_factor</code></td><td>检测框扩大多少、裁切时带多少周围区域</td><td>约 10 / 约 3.0；周围区域多一些，重绘更协调</td></tr>
+        <tr><td><code>drop_size</code></td><td>小于这个尺寸的脸忽略不修</td><td>约 10</td></tr>
+        <tr><td><code>cycle</code></td><td>重复修几遍</td><td>1</td></tr>
+      </table></div>
+      <p>提示词可以单独给脸写一段（比如强调表情、妆容），不写就用主提示词。</p>
+
+      <h3 id="node-usdu">Ultimate SD Upscale（分块放大）</h3>
+      <p><strong>作用</strong>：先用放大模型放大，再把大图切成小块，每块单独低 denoise 重采样，最后拼起来。<br><strong>场景</strong>：放大到 2K–4K。整张大图一次重采样会爆显存、出现重复的小物体，分块就没有这些问题。原理见 <a href="03-nodes-img2img.html#hires">第 03 章 · 高清修复</a>。</p>
+      <p>输入：<span class="type image">IMAGE</span> <span class="type model">MODEL</span> <span class="type cond">CONDITIONING</span>（positive、negative） <span class="type vae">VAE</span> <code>UPSCALE_MODEL</code>　输出：<span class="type image">IMAGE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>upscale_by</code></td><td>总放大倍数</td><td>2</td></tr>
+        <tr><td><code>denoise</code></td><td>每块的重绘强度</td><td>0.2–0.35；高了每一块都会长出新东西</td></tr>
+        <tr><td><code>steps</code> / <code>cfg</code> / <code>sampler_name</code> / <code>scheduler</code></td><td>每块的采样参数</td><td>和主采样一致，步数可少一些</td></tr>
+        <tr><td><code>tile_width</code> / <code>tile_height</code></td><td>每块大小</td><td>按模型训练分辨率：SD1.5 512，SDXL / Flux 1024</td></tr>
+        <tr><td><code>mode_type</code></td><td>处理顺序：<code>Linear</code> 逐行、<code>Chess</code> 棋盘格（接缝更少）</td><td><code>Chess</code></td></tr>
+        <tr><td><code>tile_padding</code> / <code>mask_blur</code></td><td>每块向外多取多少像素、边缘羽化多少</td><td>约 32 / 约 8</td></tr>
+        <tr><td><code>seam_fix_mode</code></td><td>额外修接缝的方式</td><td>先用 <code>None</code>；看得见接缝再试 <code>Half Tile</code></td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">每块只知道自己</div>
+        <p>每一块都用同一段提示词重采样。如果提示词写了「一个女孩」，每块天空里都可能冒出一个女孩。放大时提示词尽量写画质和质感（「高清、细节丰富」），少写具体物体，或者把 denoise 压低。</p></div>
+
+      <h3 id="node-kj">Set / Get 与 Resize Image（KJNodes）</h3>
+      <div class="table-wrap"><table>
+        <tr><th>节点</th><th>作用</th><th>关键参数</th></tr>
+        <tr><td><strong>Set</strong> / <strong>Get</strong></td><td>「无线连线」：Set 给一个输出起名字，任何地方放一个同名的 Get 就能取到，不用拉长线</td><td>名字。适合把 MODEL、VAE 这种到处都要用的线收起来</td></tr>
+        <tr><td><strong>Resize Image</strong></td><td>比官方缩放更灵活的尺寸调整</td><td><code>width</code> / <code>height</code>、<code>keep_proportion</code>（保持比例）、<code>divisible_by</code>（尺寸取整到 8、16、64 的倍数，视频模型常用）</td></tr>
+        <tr><td><strong>Color Match</strong></td><td>把一张图的色调匹配到参考图</td><td><code>method</code>、<code>strength</code>。重绘、放大后偏色时用</td></tr>
+      </table></div>
+      <p>Set / Get 用多了，别人看工作流时不容易看出数据从哪来。只用于到处都要用的「公共线」，并在 Note 里说明。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="safety">6. 安全与维护</h2>
+      <div class="callout danger"><div class="callout-title">社区节点就是任意 Python 代码</div>
+        <p>安装一个节点包，等于在你的电脑上运行别人写的程序，它能读写你的文件、访问网络。2024 年就出现过伪装成正常节点、实际窃取浏览器密码和加密钱包的恶意节点包。</p></div>
+      <ul>
+        <li><strong>只装知名、维护中的节点包</strong>：优先选 Manager 列表里装机量大、有 GitHub 仓库、最近还在更新的。陌生作者的、刚发布的，先看看仓库和讨论。</li>
+        <li><strong>工作流文件也要警惕</strong>：别人的工作流会提示你安装缺失节点，不认识的包不要一路点安装。</li>
+        <li><strong>模型优先 <code>.safetensors</code></strong>：<code>.ckpt</code>、<code>.pth</code> 可能执行代码，见 <a href="01-models.html#formats">第 01 章 · 文件格式</a>。</li>
+        <li><strong>升级前做快照</strong>：用 Manager 的 Snapshot 保存当前状态；更新后出问题能回滚。不要在赶工的时候 Update All。</li>
+        <li><strong>节点包不是越多越好</strong>：装得越多，启动越慢，冲突越多。用不到的就禁用或卸载。启动报错时，看日志里是哪个包出错，先禁用它。</li>
+        <li><strong>工作或公司电脑</strong>：涉及公司数据的机器，装新节点包前先确认是否允许。</li>
+      </ul>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>打开别人分享的工作流，画布上有好几个红色节点，怎么处理？</summary>
+          <div class="answer">用 Manager 的 Install Missing Custom Nodes 找出缺的节点包。先确认这些包是知名、维护中的，再安装；装完重启 ComfyUI 并刷新页面。</div></details>
+        <details><summary>「batch_size = 4」和「运行次数设成 4」有什么区别？</summary>
+          <div class="answer">batch_size 是一次运行同时出 4 张，速度快但显存占用约是 4 倍。运行次数是排队跑 4 次，每次 1 张，显存占用不变，但总耗时更长；配合 randomize 每次的 seed 都不同。</div></details>
+        <details><summary>全身照里的脸总是画崩，FaceDetailer 的 denoise 设到 0.8 后，脸是好看了但不像原来的人了，怎么调？</summary>
+          <div class="answer">denoise 降到 0.3–0.5，保留脸的结构；同时确认 guide_size 够大（SDXL 约 1024），让脸放大后有足够的分辨率重绘。</div></details>
+        <details><summary>用 Ultimate SD Upscale 放大风景图，结果天空里冒出好几个小人，为什么？怎么改？</summary>
+          <div class="answer">每一块都用同一段提示词单独重采样，提示词里有人物，又因为 denoise 偏高，每块都可能画出人。降低 denoise（0.2–0.3），提示词改成只描述画质和质感。</div></details>
+        <details><summary>工作流里有 6 个 KSampler 要用同一个 seed，最省事的做法是什么？</summary>
+          <div class="answer">放一个 Seed 节点（rgthree）或 Int / Primitive 节点，把它的输出连到 6 个 KSampler 的 seed 输入口。改一处，全部同步。</div></details>
+        <details><summary>为什么说「安装社区节点前要看一眼」？最坏会发生什么？</summary>
+          <div class="answer">节点包就是在本机运行的 Python 代码，能访问你的文件和网络。恶意节点包可以偷密码、密钥和钱包，出现过真实案例。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="snapshot"><span class="task-text">在 Manager 里保存一个快照，然后安装 rgthree-comfy、ComfyUI-KJNodes、ComfyUI-Impact-Pack（含 Subpack）。</span></li>
+        <li><input type="checkbox" data-task="tidy"><span class="task-text">把第 03 或第 04 章搭的工作流整理一遍：按功能分组、加一个 Markdown Note 写明所需模型、把常改的参数集中到一个分组。</span></li>
+        <li><input type="checkbox" data-task="subgraph"><span class="task-text">把「高清修复」那一段节点转换成子图，并在另一个工作流里复用它。</span></li>
+        <li><input type="checkbox" data-task="face"><span class="task-text">出一张全身照，接 FaceDetailer 修脸，用 Image Comparer 对比修脸前后。</span></li>
+        <li><input type="checkbox" data-task="usdu"><span class="task-text">用 Ultimate SD Upscale 把一张图放大 2 倍，对比 denoise 0.2 和 0.5 的结果。</span></li>
+        <li><input type="checkbox" data-task="folder"><span class="task-text">准备一个放了 3–5 张图的文件夹，用 Load Images From Folder 一次读入，批量做一次图生图或放大。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>节点部分到此结束。第 08 章综合实战：从一个真实需求出发，搭出完整工作流，并通过 API 让外部程序来调用它。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>
