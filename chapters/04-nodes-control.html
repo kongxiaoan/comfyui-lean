@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>控制：LoRA / ControlNet / IP-Adapter · ComfyUI 学习手册</title>
+<meta name="description" content="让模型按你的风格、姿态、参考图来画：LoRA 加载、ControlNet 与预处理器、IP-Adapter 与 Flux Redux、条件合并与分区控制。">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="04">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><span class="brand-mark">C</span>ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 04 章 · 节点</div>
+      <h1>控制：LoRA / ControlNet / IP-Adapter</h1>
+      <p class="lead">光靠提示词，很难让模型画出「这个人」「这个姿势」「这种风格」。这一章的节点都是在第 02 章的链路上插一段，分别从三个方向加控制：LoRA 改模型本身，ControlNet 管结构，IP-Adapter 参考图片的内容和风格。</p>
+      <div class="meta"><span>阅读约 35 分钟</span><span>实操约 60 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>能说出 LoRA、ControlNet、IP-Adapter 各自控制的是什么，遇到需求知道该选哪个。</li>
+          <li>会串联多个 LoRA，并按效果调整 <code>strength_model</code> / <code>strength_clip</code>。</li>
+          <li>会用预处理器从参考图提取线稿、姿势、深度，再用 ControlNet 控制构图；能用 <code>start_percent</code> / <code>end_percent</code> 放松控制。</li>
+          <li>会用 IP-Adapter（SD 系）或 Flux Redux（Flux）参考一张图的风格或人物。</li>
+          <li>会用条件合并和分区，让画面的不同位置听不同的提示词。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="overview">1. 三种控制怎么选</h2>
+      <div class="table-wrap"><table>
+        <tr><th>手段</th><th>控制什么</th><th>插在链路哪里</th><th>典型需求</th></tr>
+        <tr><td><strong>LoRA</strong></td><td>改模型本身：注入某个角色、画风、物体、概念</td><td>加载器和 KSampler 之间（改 MODEL 和 CLIP）</td><td>固定人物脸、品牌产品、特定画风、加速出图</td></tr>
+        <tr><td><strong>ControlNet</strong></td><td>结构：线稿、姿势、深度、边缘、构图</td><td>提示词和 KSampler 之间（改 CONDITIONING）</td><td>按指定姿势出图、线稿上色、照片换风格但保持构图</td></tr>
+        <tr><td><strong>IP-Adapter / Redux</strong></td><td>内容和风格：参考一张图「长什么样」</td><td>改 MODEL（IP-Adapter）或 CONDITIONING（Redux）</td><td>按参考图的风格出图、同一人物换场景</td></tr>
+        <tr><td><strong>条件合并与分区</strong></td><td>提示词作用的位置和比重</td><td>提示词和 KSampler 之间</td><td>左边一个人、右边一只猫，各自描述</td></tr>
+      </table></div>
+      <p>它们可以叠加：LoRA 定角色 + ControlNet 定姿势 + IP-Adapter 定风格，是很常见的组合。</p>
+      <div class="callout warn"><div class="callout-title">家族必须匹配</div>
+        <p>LoRA、ControlNet、IP-Adapter 都是针对某个基座训练的，SD1.5 的不能用在 SDXL 上，SDXL 的不能用在 Flux 上。下载前先看 Base Model 标注，见 <a href="01-models.html#families">第 01 章 · 模型家族</a>；各自放哪个目录见 <a href="01-models.html#folders">第 01 章 · 目录</a>。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="lora">2. LoRA</h2>
+      <p>LoRA 是一个小的「补丁」，加载时把它的改动叠加到大模型的权重上。它同时可以改扩散模型（画什么）和文本编码器（怎么理解提示词）。</p>
+
+      <h3 id="node-loraloader">Load LoRA（LoraLoader）</h3>
+      <p><strong>作用</strong>：把一个 LoRA 叠加到模型和文本编码器上。<br><strong>场景</strong>：SD1.5 / SDXL 的绝大多数 LoRA。</p>
+      <p>输入：<span class="type model">MODEL</span> <span class="type clip">CLIP</span>　输出：<span class="type model">MODEL</span> <span class="type clip">CLIP</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>lora_name</code></td><td>LoRA 文件，来自 <code>models/loras/</code></td><td>—</td></tr>
+        <tr><td><code>strength_model</code></td><td>对扩散模型的影响强度。0 等于没加；负数会产生反向效果</td><td>0.6–1.0；作者通常会写推荐值</td></tr>
+        <tr><td><code>strength_clip</code></td><td>对文本编码器的影响强度</td><td>一般和 <code>strength_model</code> 相同</td></tr>
+      </table></div>
+      <p><strong>接法</strong>：加载器的 MODEL、CLIP 先进 LoRA，LoRA 输出的 MODEL 接 KSampler，CLIP 接所有 CLIP Text Encode。<strong>多个 LoRA 就串联</strong>：第一个的输出接第二个的输入，依次往下。</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-model)"><b>Load Checkpoint</b></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-model)"><b>Load LoRA（角色）</b><small>0.8</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-model)"><b>Load LoRA（画风）</b><small>0.6</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-model)"><b>KSampler / CLIP Text Encode</b></div>
+      </div>
+
+      <h3 id="node-loraonly">LoraLoaderModelOnly（只改模型的 LoRA）</h3>
+      <p><strong>作用</strong>：只把 LoRA 叠加到扩散模型，不动文本编码器。<br><strong>场景</strong>：Flux、Qwen-Image、Wan 等新模型的 LoRA 大多只训练了扩散模型部分；加速 LoRA（Lightning、Turbo 类）。拆分加载时没有现成的 CLIP 线可接，用这个最方便。</p>
+      <p>输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>lora_name</code></td><td>同上</td><td>—</td></tr>
+        <tr><td><code>strength_model</code></td><td>同上</td><td>0.6–1.0；加速 LoRA 一般 1.0</td></tr>
+      </table></div>
+
+      <div class="callout tip"><div class="callout-title">LoRA 用不出效果？先查这三点</div>
+        <ul>
+          <li><strong>触发词</strong>：很多 LoRA 要在提示词里写特定的词（trigger word）才生效，写在模型页上。</li>
+          <li><strong>强度</strong>：太低没效果，太高画面崩坏、颜色怪。多个 LoRA 叠加时，总强度别太高，每个降到 0.5–0.8。</li>
+          <li><strong>家族</strong>：基座不匹配时，可能毫无效果，也可能报形状不匹配的错。</li>
+        </ul>
+        <p>LoRA 一多，节点会很长。社区的 Power Lora Loader（rgthree）可以在一个节点里管理多个 LoRA，第 07 章讲。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="controlnet">3. ControlNet</h2>
+      <p>ControlNet 读一张「控制图」（线稿、骨架、深度图等），让生成的画面在结构上跟着它走。流程分两步：<strong>先用预处理器把参考照片转成控制图，再用 ControlNet 把控制图加到条件上</strong>。</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-image)"><b>Load Image</b><small>参考照片</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>预处理器</b><small>Canny / DWPose / Depth…</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-cond)"><b>Apply ControlNet</b><small>加到正负条件上</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>KSampler</b></div>
+      </div>
+
+      <h3 id="cn-types">常见的 ControlNet 类型</h3>
+      <div class="table-wrap"><table>
+        <tr><th>类型</th><th>控制图是什么</th><th>适合</th></tr>
+        <tr><td><strong>Canny</strong></td><td>细边缘线</td><td>严格保留轮廓和细节：产品图、建筑</td></tr>
+        <tr><td><strong>Lineart / SoftEdge</strong></td><td>线稿 / 柔和边缘</td><td>线稿上色；比 Canny 宽松</td></tr>
+        <tr><td><strong>Scribble</strong></td><td>随手画的草图</td><td>简笔画生成成图</td></tr>
+        <tr><td><strong>OpenPose / DWPose</strong></td><td>人体骨架（可含手指、脸部关键点）</td><td>指定人物姿势，不管衣服和长相</td></tr>
+        <tr><td><strong>Depth</strong></td><td>深度图（近白远黑）</td><td>保持空间结构和前后关系，换风格、换材质</td></tr>
+        <tr><td><strong>Normal</strong></td><td>法线图</td><td>保留表面凹凸和光照方向</td></tr>
+        <tr><td><strong>Tile</strong></td><td>原图本身（可模糊）</td><td>放大时补细节、保持颜色构图不变</td></tr>
+        <tr><td><strong>Inpaint</strong></td><td>带遮罩的原图</td><td>配合重绘，让普通模型重绘更自然</td></tr>
+        <tr><td><strong>Union</strong></td><td>以上多种合一</td><td>一个文件支持多种控制类型，省空间</td></tr>
+      </table></div>
+
+      <h3 id="node-preprocessor">预处理器：Canny 与 comfyui_controlnet_aux</h3>
+      <p><strong>作用</strong>：把普通照片转成 ControlNet 需要的控制图。<br><strong>场景</strong>：手上只有参考照片，没有现成的线稿、骨架图。已经有控制图（比如自己画的线稿）就跳过这一步。</p>
+      <p>输入：<span class="type image">IMAGE</span>　输出：<span class="type image">IMAGE</span>（控制图）</p>
+      <p>ComfyUI 自带的只有 <strong>Canny</strong>：</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>low_threshold</code> / <code>high_threshold</code></td><td>边缘检测阈值。越低检出的线越多越碎，越高只留明显的轮廓</td><td>约 0.4 / 0.8，按预览调</td></tr>
+      </table></div>
+      <p>其余的预处理器（DWPose、OpenPose、Depth Anything、Lineart、SoftEdge、Scribble、Normal 等）都在社区节点包 <strong>comfyui_controlnet_aux</strong> 里，通过 Manager 安装。每个预处理器的参数都有 <code>resolution</code>（处理分辨率，一般设成接近出图尺寸，如 1024），其他参数多为开关，例如 DWPose 的 <code>detect_hand</code> / <code>detect_body</code> / <code>detect_face</code>。不想挨个找，可以用包里的 <strong>AIO Aux Preprocessor</strong>，在下拉框里切换类型。</p>
+      <div class="callout tip"><div class="callout-title">先预览控制图</div>
+        <p>预处理器后面接一个 Preview Image，确认线条、骨架提取得对，再接 ControlNet。骨架少了一只手，生成结果多半也会出问题。</p></div>
+
+      <h3 id="node-cnloader">Load ControlNet Model（加载 ControlNet）</h3>
+      <p><strong>作用</strong>：加载 ControlNet 模型文件。<br><strong>场景</strong>：每个 ControlNet 工作流都要。</p>
+      <p>输入：无　输出：<code>CONTROL_NET</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>control_net_name</code></td><td>模型文件，来自 <code>models/controlnet/</code></td><td>类型和家族都要对：SDXL 的 depth 就选 SDXL depth</td></tr>
+      </table></div>
+
+      <h3 id="node-cnunion">SetUnionControlNetType（指定 Union 的控制类型）</h3>
+      <p><strong>作用</strong>：告诉 Union ControlNet 这一次用哪种控制。<br><strong>场景</strong>：只在用 Union 类模型时需要，接在 Load ControlNet Model 后面。</p>
+      <p>输入：<code>CONTROL_NET</code>　输出：<code>CONTROL_NET</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>type</code></td><td>控制类型，如 <code>canny/lineart/anime_lineart/mlsd</code>、<code>openpose</code>、<code>depth</code>、<code>tile</code></td><td>和预处理器一致；<code>auto</code> 让模型自己判断</td></tr>
+      </table></div>
+
+      <h3 id="node-cnapply">Apply ControlNet（ControlNetApplyAdvanced，应用 ControlNet）</h3>
+      <p><strong>作用</strong>：把控制图加到正负条件上。<br><strong>场景</strong>：每个 ControlNet 工作流都要。多个 ControlNet 就串联：第一个输出的 positive、negative 接第二个的输入。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>（positive、negative） <code>CONTROL_NET</code> <span class="type image">IMAGE</span>（控制图） <span class="type vae">VAE</span>（可选）<br>输出：<span class="type cond">CONDITIONING</span>（positive、negative）</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>strength</code></td><td>控制强度。越高越严格跟随控制图，过高会生硬、细节差</td><td>0.5–1.0；多个 ControlNet 叠加时各自降低</td></tr>
+        <tr><td><code>start_percent</code></td><td>从采样进度的百分之多少开始起作用</td><td>0</td></tr>
+        <tr><td><code>end_percent</code></td><td>到百分之多少停止作用</td><td>0.6–1.0。早点停止，前期定好构图，后期让模型自由补细节，画面更自然</td></tr>
+      </table></div>
+      <p><code>vae</code> 输入：SD3、Flux 等新模型的部分 ControlNet 需要接 VAE，旧模型不用接。控制图尺寸会被自动缩放到潜空间尺寸，但比例最好和出图一致，否则会被拉伸。</p>
+      <div class="callout tip"><div class="callout-title">Flux 和 Qwen-Image 的控制</div>
+        <p>Flux 官方的 Canny、Depth 是单独的完整模型或 LoRA（Flux Tools），用法和上面不同；社区也有 Flux 的 Union ControlNet。Qwen-Image 有官方的 ControlNet 和 Union 版本。新模型的控制方式变化很快，按官方模板（菜单「工作流 → 浏览模板」）来搭最稳妥。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="ipadapter">4. 参考图：IP-Adapter 与 Flux Redux</h2>
+      <p>ControlNet 只管结构，不管「长什么样」。想让模型参考一张图的<strong>风格、配色、人物长相</strong>，用 IP-Adapter（SD1.5 / SDXL）或 Flux Redux（Flux）。它们都要先用 CLIP Vision 把参考图「读」成向量。</p>
+
+      <h3 id="node-clipvision">Load CLIP Vision + CLIP Vision Encode（图像编码）</h3>
+      <p><strong>作用</strong>：加载图像编码器，把参考图编码成向量。<br><strong>场景</strong>：Flux Redux、Wan 2.1 图生视频等官方节点的上游。IP-Adapter 社区节点用的统一加载器会自己加载，不用手动接。</p>
+      <p>Load CLIP Vision　输出：<code>CLIP_VISION</code><br>CLIP Vision Encode　输入：<code>CLIP_VISION</code> <span class="type image">IMAGE</span>　输出：<code>CLIP_VISION_OUTPUT</code></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>clip_name</code>（Load CLIP Vision）</td><td>图像编码器文件，来自 <code>models/clip_vision/</code></td><td>Flux Redux 用 <code>sigclip_vision_patch14_384</code>；其他按模板</td></tr>
+        <tr><td><code>crop</code>（Encode）</td><td>参考图不是正方形时：<code>center</code> 居中裁成正方形，<code>none</code> 直接缩放</td><td>主体在中间选 <code>center</code>；主体偏边选 <code>none</code></td></tr>
+      </table></div>
+
+      <h3 id="node-redux">Load Style Model + Apply Style Model（Flux Redux）</h3>
+      <p><strong>作用</strong>：把参考图的向量加到条件上，让 Flux 按参考图出「相似的图」。<br><strong>场景</strong>：Flux 的图像变体、风格参考、把两张参考图混合。</p>
+      <p>Load Style Model　输出：<code>STYLE_MODEL</code><br>Apply Style Model　输入：<span class="type cond">CONDITIONING</span> <code>STYLE_MODEL</code> <code>CLIP_VISION_OUTPUT</code>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>style_model_name</code></td><td>风格模型文件，来自 <code>models/style_models/</code></td><td><code>flux1-redux-dev</code></td></tr>
+        <tr><td><code>strength</code></td><td>参考图的影响强度。默认值下参考图几乎压过提示词</td><td>想让提示词也起作用，降到 0.2–0.5</td></tr>
+        <tr><td><code>strength_type</code></td><td>强度的计算方式</td><td>默认 <code>multiply</code></td></tr>
+      </table></div>
+
+      <h3 id="node-ipadapter">IP-Adapter（社区节点 ComfyUI_IPAdapter_plus）</h3>
+      <p><strong>作用</strong>：给 SD1.5 / SDXL 模型「看」一张参考图，按它的风格或内容来画。<br><strong>场景</strong>：风格迁移、按参考图生成同风格素材、人物一致性（FaceID 系列）。官方节点没有 IP-Adapter，要通过 Manager 安装 ComfyUI_IPAdapter_plus。作者已宣布进入维护状态，新功能不多，但 SD 系工作流仍然常用。</p>
+      <p>最省事的组合是 <strong>IPAdapter Unified Loader → IPAdapter Advanced</strong>：</p>
+      <p>Unified Loader　输入：<span class="type model">MODEL</span>　输出：<span class="type model">MODEL</span> <code>IPADAPTER</code><br>IPAdapter Advanced　输入：<span class="type model">MODEL</span> <code>IPADAPTER</code> <span class="type image">IMAGE</span>（参考图） <span class="type mask">MASK</span>（可选，限定作用区域）　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>preset</code>（Unified Loader）</td><td>选哪种 IP-Adapter 模型：<code>LIGHT</code>（影响弱）、<code>STANDARD</code>、<code>VIT-G</code>、<code>PLUS</code>（影响强、细节多）、<code>PLUS FACE</code>（只参考脸）、<code>FULL FACE</code></td><td>风格参考用 <code>PLUS</code>；参考人脸用 <code>PLUS FACE</code></td></tr>
+        <tr><td><code>weight</code></td><td>参考图的影响强度</td><td>0.5–0.8；太高会直接照搬参考图</td></tr>
+        <tr><td><code>weight_type</code></td><td>影响力在采样过程中怎么分布。<code>linear</code> 平均；<code>style transfer</code> 只参考风格不参考内容；<code>composition</code> 只参考构图</td><td>只要画风选 <code>style transfer</code>（SDXL 效果最好）</td></tr>
+        <tr><td><code>start_at</code> / <code>end_at</code></td><td>从采样进度的哪里开始、哪里结束</td><td>0 / 1；画面太像参考图就把 <code>end_at</code> 降到 0.6–0.8</td></tr>
+        <tr><td><code>combine_embeds</code></td><td>参考图有多张（图片批次）时怎么合并</td><td>默认 <code>concat</code>；想取平均选 <code>average</code></td></tr>
+        <tr><td><code>embeds_scaling</code></td><td>向量缩放方式</td><td>保持默认 <code>V only</code></td></tr>
+      </table></div>
+      <p>模型文件放在 <code>models/ipadapter/</code>，还需要对应的 CLIP Vision 模型放在 <code>models/clip_vision/</code>，文件名必须和插件说明里写的一致，统一加载器才能自动找到。FaceID 系列还要额外装 insightface，安装较麻烦，按插件说明操作。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="conditioning">5. 条件合并与分区</h2>
+      <p>CONDITIONING 不止能接 KSampler，还能先合并、加区域、限定时间段。这组节点都是官方自带的。</p>
+
+      <h3 id="node-condcombine">Conditioning (Combine)（条件合并）</h3>
+      <p><strong>作用</strong>：把两个条件合在一起，采样时分别计算、再把结果叠加。<br><strong>场景</strong>：和分区节点配合（两个区域各一个条件，合并后给 KSampler）；把两段差别很大的描述同时作用。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span> ×2　输出：<span class="type cond">CONDITIONING</span>　没有参数。</p>
+
+      <h3 id="node-condconcat">Conditioning (Concat) / Conditioning (Average)</h3>
+      <p><strong>作用</strong>：Concat 把两段提示词首尾拼接；Average 按比例混合两段提示词。<br><strong>场景</strong>：Concat 用来绕开单段提示词的长度限制，或者把风格描述和内容描述分开写；Average 用来在两个概念之间做「渐变」，例如「70% 猫 + 30% 狐狸」。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>（conditioning_to、conditioning_from）　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>conditioning_to_strength</code>（仅 Average）</td><td>conditioning_to 占的比例，1 表示完全是它</td><td>0.3–0.7</td></tr>
+      </table></div>
+
+      <h3 id="node-condarea">Conditioning (Set Area)（按矩形分区）</h3>
+      <p><strong>作用</strong>：让一段条件只作用于画面的某个矩形区域。<br><strong>场景</strong>：多主体构图：左边「红衣女孩」、右边「黑色的狗」，各写一个 CLIP Text Encode，各设一个区域，再用 Combine 合起来。通常还会合并一段描述整体场景的条件。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>width</code> / <code>height</code> / <code>x</code> / <code>y</code></td><td>区域大小和左上角位置（像素）</td><td>按构图填；Percentage 版本用 0–1 的比例，更好算</td></tr>
+        <tr><td><code>strength</code></td><td>这个区域条件的强度</td><td>1.0；区域内容不明显时加到 1.2–1.5</td></tr>
+      </table></div>
+
+      <h3 id="node-condmask">Conditioning (Set Mask)（按遮罩分区）</h3>
+      <p><strong>作用</strong>：和 Set Area 一样，但区域用遮罩表示，可以是任意形状。<br><strong>场景</strong>：区域不是矩形；或者想直接在 MaskEditor 里画出每个主体的位置。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span> <span class="type mask">MASK</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>strength</code></td><td>同上</td><td>1.0</td></tr>
+        <tr><td><code>set_cond_area</code></td><td><code>default</code> 整张图一起算；<code>mask bounds</code> 只在遮罩范围内计算，区域内细节更好</td><td>小区域选 <code>mask bounds</code></td></tr>
+      </table></div>
+
+      <h3 id="node-condtimestep">ConditioningSetTimestepRange（按时间段生效）</h3>
+      <p><strong>作用</strong>：让一段条件只在采样的某个阶段起作用。<br><strong>场景</strong>：前 30% 用「构图描述」定大形，后 70% 换成「细节描述」；两段分别设范围，再用 Combine 合并。</p>
+      <p>输入：<span class="type cond">CONDITIONING</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>start</code> / <code>end</code></td><td>生效的进度范围，0–1</td><td>例：0–0.3 和 0.3–1 各一段</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">分区在新模型上效果有限</div>
+        <p>Flux、Qwen-Image 这类模型理解长句和空间关系的能力很强，直接写「左边是……右边是……」往往比分区节点更好用。分区节点在 SD1.5 / SDXL 上更有价值。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="errors">6. 常见问题</h2>
+      <div class="table-wrap"><table>
+        <tr><th>现象</th><th>最可能的原因</th><th>怎么办</th></tr>
+        <tr><td>LoRA 加了没效果</td><td>没写触发词；强度太低；家族不匹配</td><td>看模型页的触发词和推荐强度</td></tr>
+        <tr><td>加了 LoRA 后画面崩坏、颜色怪</td><td>强度太高，或多个 LoRA 叠加过量</td><td>各自降到 0.5–0.8</td></tr>
+        <tr><td>ControlNet 报形状不匹配</td><td>ControlNet 和大模型不是同一家族</td><td>换对应家族的 ControlNet</td></tr>
+        <tr><td>ControlNet 完全没效果</td><td>Apply ControlNet 的输出没接到 KSampler；或控制图本身是空的</td><td>检查连线；预处理器后接 Preview 看控制图</td></tr>
+        <tr><td>画面生硬、像描线</td><td><code>strength</code> 太高，或全程都在控制</td><td>降 <code>strength</code>，<code>end_percent</code> 降到 0.6–0.8</td></tr>
+        <tr><td>IP-Adapter 结果几乎照搬参考图</td><td><code>weight</code> 太高</td><td>降 <code>weight</code>，改 <code>weight_type</code> 为 <code>style transfer</code>，或降低 <code>end_at</code></td></tr>
+        <tr><td>IP-Adapter 统一加载器报找不到模型</td><td>文件名或目录不对</td><td>按插件说明核对 <code>ipadapter/</code> 和 <code>clip_vision/</code> 的文件名</td></tr>
+        <tr><td>Redux 下提示词不起作用</td><td>Apply Style Model 强度太高</td><td><code>strength</code> 降到 0.2–0.5</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>需求是「这个品牌的模特，摆出参考照片里的姿势，画成水彩风」，分别用什么实现？</summary>
+          <div class="answer">模特：人物 LoRA（或 IP-Adapter FaceID）。姿势：DWPose 预处理 + OpenPose ControlNet。水彩风：画风 LoRA，或 IP-Adapter 用 <code>style transfer</code> 参考一张水彩画。</div></details>
+        <details><summary>拆分加载的 Flux 工作流，要加一个 Flux LoRA，用 LoraLoader 还是 LoraLoaderModelOnly？</summary>
+          <div class="answer">LoraLoaderModelOnly。Flux 的 LoRA 大多只训练了扩散模型部分，用 ModelOnly 版本只要接 MODEL 一根线，最简单。</div></details>
+        <details><summary>用 Canny ControlNet 出产品图，轮廓对了，但画面像描边、质感很差，怎么调？</summary>
+          <div class="answer">降低 <code>strength</code>（如 0.6），并把 <code>end_percent</code> 降到 0.6–0.8，让后期采样不受控制图约束，自由补质感。</div></details>
+        <details><summary>串联两个 Apply ControlNet 时，第二个的 positive 和 negative 应该接谁？</summary>
+          <div class="answer">接第一个 Apply ControlNet 输出的 positive 和 negative，而不是直接接 CLIP Text Encode。最后一个的输出再接 KSampler。</div></details>
+        <details><summary>用 Flux Redux 参考一张图，结果和参考图几乎一样，提示词完全不起作用，为什么？</summary>
+          <div class="answer">Apply Style Model 默认强度下参考图的影响非常大，会压过提示词。把 <code>strength</code> 降到 0.2–0.5 再试。</div></details>
+        <details><summary>想要左边是猫、右边是狗，用 SDXL 怎么搭条件？</summary>
+          <div class="answer">写三个 CLIP Text Encode：整体场景、猫、狗。猫和狗各接一个 Conditioning (Set Area)（或 Percentage 版），分别设成左半和右半；再用 Conditioning (Combine) 把三个条件合起来，接 KSampler 的 positive。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="lora"><span class="task-text">下载一个和你的大模型同家族的 LoRA，加进工作流；固定 seed，强度分别取 0、0.5、1.0、1.5 出图对比。</span></li>
+        <li><input type="checkbox" data-task="lora2"><span class="task-text">串联两个 LoRA（一个角色或物体，一个画风），调到两者都能看出来、画面又不崩。</span></li>
+        <li><input type="checkbox" data-task="aux"><span class="task-text">安装 comfyui_controlnet_aux，对同一张照片分别跑 Canny、DWPose、Depth 预处理，用 Preview Image 并排看三种控制图。</span></li>
+        <li><input type="checkbox" data-task="cn"><span class="task-text">用 OpenPose（或 Depth）ControlNet 按参考照片的姿势出图；对比 <code>end_percent</code> 取 1.0 和 0.6 的差别。</span></li>
+        <li><input type="checkbox" data-task="ref"><span class="task-text">用 IP-Adapter（SD 系）或 Flux Redux（Flux）参考一张图出图，调强度，直到结果既有参考图的风格，又能听提示词。</span></li>
+        <li><input type="checkbox" data-task="area"><span class="task-text">用 Conditioning (Set Area) 加 Combine 做一张「左右两个不同主体」的图。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>到这里，常见的出图需求都能搭出来了。第 05 章拆开 KSampler，学习自定义采样、调度器和 Guider，以及 Flux、SD3、Qwen-Image 等新模型的专用节点。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>

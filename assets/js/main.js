@@ -11,7 +11,7 @@ var CHAPTERS = [
     desc: "数据类型与连线颜色；加载器、CLIP Text Encode、Empty Latent、KSampler、VAE Decode、Save Image。" },
   { id: "03", file: "chapters/03-nodes-img2img.html", title: "图生图、重绘与放大", group: "节点", status: "ready",
     desc: "Load Image、VAE Encode、局部重绘、扩图、遮罩、潜空间放大与模型放大。" },
-  { id: "04", file: "chapters/04-nodes-control.html", title: "控制：LoRA / ControlNet / IP-Adapter", group: "节点", status: "todo",
+  { id: "04", file: "chapters/04-nodes-control.html", title: "控制：LoRA / ControlNet / IP-Adapter", group: "节点", status: "ready",
     desc: "让模型按你的风格、姿态、参考图来画；条件合并与分区。" },
   { id: "05", file: "chapters/05-nodes-sampling.html", title: "高级采样与新模型节点", group: "节点", status: "todo",
     desc: "自定义采样、调度器、Guider，Flux / SD3 / Qwen-Image 等专用节点。" },
