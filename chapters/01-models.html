@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>认识模型 · ComfyUI 学习手册</title>
+<meta name="description" content="ComfyUI 里的模型是什么：用途分类、文件格式、精度与量化、模型家族、下载渠道和目录摆放。">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="01">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><span class="brand-mark">C</span>ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 01 章 · 基础</div>
+      <h1>认识模型</h1>
+      <p class="lead">ComfyUI 本身只是一个「把模型串起来跑」的工具，安装包里一个模型都没有。真正决定出图效果的是你放进去的模型文件。</p>
+      <div class="meta"><span>阅读约 25 分钟</span><span>实操约 40 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>说清楚「模型」在 ComfyUI 里指什么，一个工作流至少需要哪几种模型。</li>
+          <li>分清 <code>.safetensors</code>、<code>.ckpt</code>、<code>.gguf</code> 等格式，以及 fp16、fp8、Q4 等精度的区别和取舍。</li>
+          <li>知道主流模型家族，明白为什么 LoRA、ControlNet 必须和基座模型匹配。</li>
+          <li>会从 Hugging Face、魔搭社区、Civitai 下载模型，并放到正确的目录。</li>
+          <li>能根据自己的显存挑选合适的模型版本。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="what">1. 什么是模型</h2>
+      <p><strong>模型就是一个训练好的神经网络，落到硬盘上就是一个很大的权重文件</strong>：里面存着几亿到几百亿个数字（参数）。这些数字是在海量「图片 + 文字描述」上训练出来的，记录了「什么样的文字该对应什么样的图」。</p>
+      <p>打个比方：</p>
+      <div class="grid">
+        <div class="card"><h4>模型 = 画师的经验</h4><p>参数越多、训练数据越好，画师懂的东西越多。模型文件就是把这些经验存成文件。</p></div>
+        <div class="card"><h4>ComfyUI = 画室和流程</h4><p>决定先让谁读题、谁起稿、谁上色、谁放大。它本身不会画画。</p></div>
+        <div class="card"><h4>节点 = 流程里的每一步</h4><p>每个节点调用一个模型或做一步处理，连线决定数据怎么流动。节点从第 02 章开始讲。</p></div>
+      </div>
+      <p>所以学 ComfyUI 的第一步是搞清楚：<strong>有哪些模型、每种模型负责哪一步、文件放在哪</strong>。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="anatomy">2. 一次生图要用到哪些模型</h2>
+      <p>以最常见的文生图为例，至少需要三个部分协作。老一代模型（SD1.5、SDXL）把三者打包在<strong>一个文件</strong>里，叫 <strong>Checkpoint（大模型）</strong>；新一代模型（Flux、Qwen-Image、Wan 等）通常拆成<strong>三个独立文件</strong>分别下载。</p>
+
+      <div class="anatomy">
+        <div class="file"><b>sd_xl_base_1.0.safetensors</b><span>一个 Checkpoint 文件<br>（新模型是三个单独的文件）</span></div>
+        <div class="arrow">→</div>
+        <div class="parts">
+          <div class="part" style="--c: var(--t-clip)"><span class="type clip">CLIP</span> 文本编码器<small>读懂提示词，把文字变成向量</small></div>
+          <div class="part" style="--c: var(--t-model)"><span class="type model">MODEL</span> 扩散模型（UNet / DiT）<small>核心：在潜空间里一步步去噪，「画」出图</small></div>
+          <div class="part" style="--c: var(--t-vae)"><span class="type vae">VAE</span> 编解码器<small>把潜空间结果还原成像素图片</small></div>
+        </div>
+      </div>
+
+      <p>在这三件套之外，还有很多<strong>辅助模型</strong>，按需挂到工作流里：</p>
+      <div class="table-wrap"><table>
+        <tr><th>模型</th><th>作用</th><th>典型场景</th></tr>
+        <tr><td><strong>LoRA</strong></td><td>小型「补丁」模型（几 MB 到几百 MB），叠加在大模型上，改变风格或注入某个角色、物体</td><td>固定人物脸、特定画风、产品外观</td></tr>
+        <tr><td><strong>ControlNet</strong></td><td>按参考图的结构（线稿、姿势、深度、边缘）控制构图</td><td>按指定姿势出图、线稿上色</td></tr>
+        <tr><td><strong>CLIP Vision</strong></td><td>图像编码器，把图片「读」成向量</td><td>IP-Adapter 参考图、图生视频</td></tr>
+        <tr><td><strong>IP-Adapter</strong></td><td>让模型参考一张图的风格或人物（社区节点）</td><td>风格迁移、人物一致性</td></tr>
+        <tr><td><strong>Upscale 模型</strong></td><td>超分辨率放大（如 4x-UltraSharp、RealESRGAN）</td><td>出图后放大到 2K / 4K</td></tr>
+        <tr><td><strong>Embedding</strong>（Textual Inversion）</td><td>极小的文件，相当于一个「自定义提示词」</td><td>常见于负面提示词包（如 EasyNegative）</td></tr>
+        <tr><td><strong>检测 / 分割模型</strong></td><td>YOLO、SAM 等，自动找到人脸、手、物体并生成遮罩（社区节点）</td><td>自动修脸、自动抠图</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="folders">3. 模型放在哪个目录</h2>
+      <p>ComfyUI 按<strong>用途</strong>分目录，加载器节点只会去它对应的目录里找文件。<strong>放错目录 = 节点下拉框里看不到</strong>，这是新手最常见的问题。</p>
+<div class="tree">ComfyUI/models/
+├── <span class="hl">checkpoints/</span>        <span class="c"># 完整大模型（三件套打包），Load Checkpoint 读这里</span>
+├── <span class="hl">diffusion_models/</span>   <span class="c"># 单独的扩散模型（Flux、Wan、Qwen-Image 本体）；旧名 unet/，两个都能用</span>
+├── <span class="hl">text_encoders/</span>      <span class="c"># 文本编码器（clip_l、t5xxl、umt5_xxl、qwen_2.5_vl…）；旧名 clip/</span>
+├── <span class="hl">vae/</span>                <span class="c"># VAE</span>
+├── <span class="hl">loras/</span>              <span class="c"># LoRA</span>
+├── controlnet/         <span class="c"># ControlNet</span>
+├── clip_vision/        <span class="c"># 图像编码器</span>
+├── upscale_models/     <span class="c"># 放大模型（ESRGAN 系列，常见 .pth）</span>
+├── embeddings/         <span class="c"># Textual Inversion</span>
+├── style_models/       <span class="c"># 风格模型（如 Flux Redux）</span>
+├── vae_approx/         <span class="c"># 采样过程实时预览用的小 VAE（TAESD）</span>
+└── ……                  <span class="c"># 社区节点自建的目录：ipadapter/、ultralytics/、sams/ 等</span></div>
+
+      <div class="callout tip">
+        <div class="callout-title">放好文件后下拉框里没有？</div>
+        <p>按 <code>R</code> 刷新节点定义（或在菜单里点「刷新」），不用重启 ComfyUI。还没有的话，检查是不是放错了目录、文件是不是没下载完。</p>
+      </div>
+
+      <h3>和其他软件共用模型目录</h3>
+      <p>如果你同时装了 SD WebUI，或者想把模型放到别的硬盘，把 ComfyUI 根目录下的 <code>extra_model_paths.yaml.example</code> 复制一份，改名为 <code>extra_model_paths.yaml</code>，然后写上额外的路径：</p>
+<pre><code>my_models:
+  base_path: /data/ai-models/      # 你的模型总目录
+  checkpoints: checkpoints
+  diffusion_models: |
+    diffusion_models
+    unet
+  text_encoders: text_encoders
+  vae: vae
+  loras: loras</code></pre>
+      <p>ComfyUI Desktop 版本可以直接在设置里指定模型目录。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="formats">4. 文件格式</h2>
+      <p>同一个模型经常有好几种格式的文件可选。看扩展名就能判断它是什么、安不安全、要不要装额外节点：</p>
+      <div class="table-wrap"><table>
+        <tr><th>扩展名</th><th>是什么</th><th>安全性</th><th>怎么用</th></tr>
+        <tr><td><code>.safetensors</code></td><td>当前标准格式，只存纯数字（张量），加载快</td><td><span class="pill ok">安全</span></td><td>原生支持，<strong>有这个就优先选它</strong>。<code>.sft</code> 是同一种格式的简写。</td></tr>
+        <tr><td><code>.ckpt</code> <code>.pt</code> <code>.pth</code> <code>.bin</code></td><td>PyTorch 老格式，基于 Python 的 pickle 序列化</td><td><span class="pill danger">有风险</span></td><td>原生支持。pickle 文件<strong>加载时可能执行任意代码</strong>，只用可信来源的。放大模型很多还是 <code>.pth</code>。</td></tr>
+        <tr><td><code>.gguf</code></td><td>来自 llama.cpp 生态的<strong>量化</strong>格式，把模型压小以节省显存</td><td><span class="pill ok">安全</span></td><td>需要安装社区节点 <strong>ComfyUI-GGUF</strong>，用专门的加载器读取（见第 5 节）。</td></tr>
+        <tr><td><code>.onnx</code></td><td>通用推理格式</td><td><span class="pill ok">安全</span></td><td>部分社区节点使用，如姿态检测（DWPose）、抠图。</td></tr>
+        <tr><td>Diffusers 文件夹</td><td>一个目录，里面分 <code>unet/</code>、<code>text_encoder/</code>、<code>vae/</code> 等子文件夹</td><td>—</td><td><strong>ComfyUI 不能直接用</strong>。官方仓库常是这种格式，要找 ComfyUI 重新打包的单文件版本（见第 7 节）。</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="precision">5. 精度与量化：同一个模型为什么有好几个大小</h2>
+      <p>模型的每个参数用多少位来存，叫<strong>精度</strong>。位数越少，文件越小、越省显存，但画质会有不同程度的损失。把高精度压成低精度的过程叫<strong>量化</strong>。</p>
+      <p>估算方法：<strong>文件大小 ≈ 参数量 × 每个参数的字节数</strong>。以 120 亿参数（12B）的 FLUX.1 dev 为例，各版本扩散模型文件的大小大约是：</p>
+
+      <div class="bars">
+        <div class="bar-row"><span class="label">fp16 / bf16</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><span class="val">≈ 23.8 GB</span></div>
+        <div class="bar-row"><span class="label">GGUF Q8_0</span><div class="bar-track"><div class="bar-fill" style="width:53%"></div></div><span class="val">≈ 12.7 GB</span></div>
+        <div class="bar-row"><span class="label">fp8</span><div class="bar-track"><div class="bar-fill" style="width:50%"></div></div><span class="val">≈ 11.9 GB</span></div>
+        <div class="bar-row"><span class="label">GGUF Q6_K</span><div class="bar-track"><div class="bar-fill" style="width:41%"></div></div><span class="val">≈ 9.9 GB</span></div>
+        <div class="bar-row"><span class="label">GGUF Q5_K_S</span><div class="bar-track"><div class="bar-fill" style="width:35%"></div></div><span class="val">≈ 8.3 GB</span></div>
+        <div class="bar-row"><span class="label">GGUF Q4_K_S</span><div class="bar-track"><div class="bar-fill" style="width:29%"></div></div><span class="val">≈ 6.8 GB</span></div>
+        <div class="bar-row"><span class="label">GGUF Q3_K_S</span><div class="bar-track"><div class="bar-fill" style="width:22%"></div></div><span class="val">≈ 5.2 GB</span></div>
+        <div class="bar-row"><span class="label">GGUF Q2_K</span><div class="bar-track"><div class="bar-fill" style="width:17%"></div></div><span class="val">≈ 4.0 GB</span></div>
+      </div>
+
+      <div class="table-wrap"><table>
+        <tr><th>精度</th><th>每参数</th><th>画质</th><th>说明</th></tr>
+        <tr><td><code>fp32</code></td><td>4 字节</td><td>基准</td><td>训练用，推理基本不需要，文件大一倍。</td></tr>
+        <tr><td><code>fp16</code> / <code>bf16</code></td><td>2 字节</td><td>原汁原味</td><td>官方发布的标准精度，显存够就用它。</td></tr>
+        <tr><td><code>fp8</code>（<code>e4m3fn</code> / <code>e5m2</code> / <code>scaled</code>）</td><td>1 字节</td><td>肉眼几乎看不出差别</td><td>N 卡上最常用的省显存方案，原生支持；40 系及更新的显卡还能借助 fp8 加速。文件名带 <code>scaled</code> 的版本精度损失更小。</td></tr>
+        <tr><td>GGUF <code>Q8_0</code></td><td>≈ 1 字节</td><td>非常接近 fp16</td><td>要装 ComfyUI-GGUF。比 fp8 稍大，画质通常更好一点。</td></tr>
+        <tr><td>GGUF <code>Q6_K</code> / <code>Q5_K</code></td><td>0.6–0.8 字节</td><td>轻微损失</td><td>画质和体积的平衡点。</td></tr>
+        <tr><td>GGUF <code>Q4_K</code> / <code>Q4_0</code></td><td>≈ 0.55 字节</td><td>细节开始变差</td><td>小显存（8GB 左右）跑大模型的常用选择。</td></tr>
+        <tr><td>GGUF <code>Q3</code> / <code>Q2</code></td><td>&lt; 0.45 字节</td><td>明显下降</td><td>实在没办法时才用。</td></tr>
+        <tr><td>NF4、SVDQuant（Nunchaku）等</td><td>≈ 0.5 字节</td><td>视实现而定</td><td>社区方案，需要对应节点；Nunchaku 速度快，但支持的模型有限。</td></tr>
+      </table></div>
+
+      <h3>GGUF 怎么用</h3>
+      <ol>
+        <li>在 ComfyUI Manager 里搜索并安装 <strong>ComfyUI-GGUF</strong>（作者 city96），然后重启。</li>
+        <li>把 <code>.gguf</code> 扩散模型放进 <code>models/unet/</code>（或 <code>diffusion_models/</code>），<code>.gguf</code> 文本编码器（如 <code>t5-v1_1-xxl-encoder-Q8_0.gguf</code>）放进 <code>models/text_encoders/</code>（旧名 <code>clip/</code>）。</li>
+        <li>工作流里把 <code>Load Diffusion Model</code> 换成 <strong>Unet Loader (GGUF)</strong>；文本编码器是 gguf 的话，换成 <strong>CLIPLoader (GGUF)</strong> / <strong>DualCLIPLoader (GGUF)</strong>。其余节点不用改。</li>
+        <li>VAE 通常还是 <code>.safetensors</code>，照常用 <code>Load VAE</code> 加载。</li>
+      </ol>
+      <div class="callout">
+        <div class="callout-title">GGUF 和 fp8 怎么选</div>
+        <p>N 卡显存够放下 fp8：优先 fp8，速度更快。显存不够，或者在 Mac 上：选 GGUF。Apple Silicon 不支持 fp8 计算，Mac 上优先用 fp16 或 GGUF。GGUF 运行时要先解压，所以同等大小下一般比 fp8 慢一些。</p>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="families">6. 模型家族：基座决定一切</h2>
+      <p><strong>基座模型</strong>（Base Model）是官方从零训练的原始模型。社区在基座上继续训练出来的叫<strong>微调模型</strong>（Fine-tune），比如各种写实、二次元大模型。</p>
+      <div class="callout warn">
+        <div class="callout-title">最重要的一条规则</div>
+        <p>LoRA、ControlNet、IP-Adapter、Embedding 都是<strong>针对某个基座训练的</strong>，只能用在同一家族的模型上。SD1.5 的 LoRA 挂到 SDXL 上不会生效，要么报错，要么出图异常。下载时一定要看清它标注的 Base Model。</p>
+      </div>
+
+      <h3>图像模型</h3>
+      <div class="table-wrap"><table>
+        <tr><th>家族</th><th>规模</th><th>原生分辨率</th><th>特点</th></tr>
+        <tr><td><strong>SD 1.5</strong></td><td>约 1B</td><td>512</td><td>最老但生态最大，LoRA 和 ControlNet 最全，显存要求最低。</td></tr>
+        <tr><td><strong>SDXL</strong></td><td>约 3.5B</td><td>1024</td><td>画质明显提升。衍生出 <strong>Pony、Illustrious、NoobAI</strong> 等二次元分支（各自的 LoRA 只算部分通用），还有 Lightning / Turbo / Hyper 等少步数加速版。</td></tr>
+        <tr><td><strong>SD 3.5</strong></td><td>Large 8B / Medium 2.5B</td><td>1024</td><td>用三个文本编码器（clip_l + clip_g + t5xxl），生态较小。</td></tr>
+        <tr><td><strong>FLUX.1</strong>（Black Forest Labs）</td><td>12B</td><td>约 1024</td><td>提示词理解和画质大幅提升。dev（主力）、schnell（4 步出图）、Kontext（指令编辑）、Fill（重绘扩图）等变体。文本编码器 clip_l + t5xxl。</td></tr>
+        <tr><td><strong>FLUX.2</strong></td><td>dev 约 32B</td><td>最高 4MP</td><td>更大更强，原生支持多参考图，显存要求很高，通常要用 fp8 或 GGUF。</td></tr>
+        <tr><td><strong>Qwen-Image</strong>（阿里通义）</td><td>20B</td><td>约 1328</td><td><strong>中文文字渲染很强</strong>，海报、带字设计图首选；Edit 版可以按指令改图。</td></tr>
+        <tr><td><strong>Z-Image</strong>（阿里通义）</td><td>6B</td><td>约 1024</td><td>Turbo 版 8 步左右出图，体积小、速度快，中英文都支持，消费级显卡友好。</td></tr>
+      </table></div>
+
+      <h3>视频、音频与 3D 模型</h3>
+      <div class="table-wrap"><table>
+        <tr><th>家族</th><th>用途</th><th>说明</th></tr>
+        <tr><td><strong>Wan 2.1 / 2.2</strong>（阿里通义万相）</td><td>文生视频、图生视频</td><td>开源视频模型的主力，有 1.3B、5B、14B 等规格。2.2 的 14B 分成 high noise 和 low noise 两个模型，前后接力使用。</td></tr>
+        <tr><td><strong>HunyuanVideo</strong>（腾讯混元）</td><td>文生视频、图生视频</td><td>画质好，显存要求较高。</td></tr>
+        <tr><td><strong>LTX-Video</strong>（Lightricks）</td><td>视频</td><td>速度快，适合快速迭代。</td></tr>
+        <tr><td><strong>ACE-Step</strong>、Stable Audio Open</td><td>音乐、音效</td><td>音频生成，第 06 章介绍。</td></tr>
+        <tr><td><strong>Hunyuan3D</strong></td><td>图生 3D</td><td>从图片生成 3D 模型。</td></tr>
+      </table></div>
+      <p style="color: var(--text-3); font-size: 14px;">这个领域每隔几个月就有新模型。规模和分辨率是大致数字，选型时以官方说明和 ComfyUI 官方模板为准。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="sources">7. 去哪里下载模型</h2>
+      <div class="table-wrap"><table>
+        <tr><th>渠道</th><th>定位</th><th>国内访问</th><th>适合找</th></tr>
+        <tr><td><strong>Hugging Face</strong><br><code>huggingface.co</code></td><td>全球最大的模型托管平台，官方模型基本都在这里首发</td><td>慢或打不开；可以用镜像站 <code>hf-mirror.com</code></td><td>官方基座、文本编码器、VAE、GGUF 量化版</td></tr>
+        <tr><td><strong>魔搭社区 ModelScope</strong><br><code>modelscope.cn</code></td><td>阿里的模型社区，国内的「Hugging Face」</td><td>快</td><td>通义系列（Qwen-Image、Wan、Z-Image）首发；很多热门模型有国内镜像</td></tr>
+        <tr><td><strong>Civitai（C 站）</strong><br><code>civitai.com</code></td><td>社区微调模型和 LoRA 的主阵地，每个模型都附带示例图和参数</td><td>需要代理</td><td>写实或二次元大模型、各种 LoRA</td></tr>
+        <tr><td><strong>LiblibAI（哩布哩布）</strong>、<strong>吐司 TusiArt</strong></td><td>国内社区模型站，在线生图和下载</td><td>快</td><td>国内作者的大模型和 LoRA</td></tr>
+        <tr><td><strong>ComfyUI 内置</strong></td><td>打开官方模板时，会提示缺哪些模型并给出下载链接；Manager 里也有模型下载</td><td>取决于源站</td><td>跑官方模板需要的那一套模型</td></tr>
+      </table></div>
+
+      <div class="callout tip">
+        <div class="callout-title">认准 Comfy-Org 的「repackaged」版本</div>
+        <p>很多官方仓库发布的是 Diffusers 文件夹格式，ComfyUI 不能直接用。Hugging Face 上的 <strong>Comfy-Org</strong> 组织会把它们重新打包成 ComfyUI 能直接加载的单文件（仓库名常带 <code>_ComfyUI</code> 或 <code>repackaged</code>），并按 <code>diffusion_models/</code>、<code>text_encoders/</code>、<code>vae/</code> 分好目录。<strong>照着它的目录结构放文件，基本不会出错。</strong></p>
+      </div>
+
+      <h3>命令行下载</h3>
+      <p>大文件用浏览器下载容易中断，建议用命令行（支持断点续传）。</p>
+      <h4>Hugging Face</h4>
+<pre><code>pip install -U huggingface_hub
+
+# 国内网络可先设置镜像（可选）
+export HF_ENDPOINT=https://hf-mirror.com
+
+# 下载单个文件到指定目录：hf download &lt;仓库&gt; &lt;文件&gt; --local-dir &lt;目录&gt;
+hf download city96/FLUX.1-dev-gguf flux1-dev-Q4_K_S.gguf --local-dir ComfyUI/models/unet
+
+# 需要同意协议的仓库（如 FLUX.1 dev 官方仓库）：先在网页上点同意，再登录
+hf auth login</code></pre>
+      <p style="font-size: 14px; color: var(--text-3);">旧版本的命令叫 <code>huggingface-cli download</code>，参数相同。</p>
+
+      <h4>魔搭社区</h4>
+<pre><code>pip install modelscope
+
+# 下载整个仓库
+modelscope download --model &lt;组织&gt;/&lt;仓库&gt; --local_dir ./download
+
+# 只下载其中一个文件
+modelscope download --model &lt;组织&gt;/&lt;仓库&gt; &lt;仓库里的文件路径&gt; --local_dir ComfyUI/models/diffusion_models</code></pre>
+      <p>在魔搭搜索模型时加上 <code>ComfyUI</code> 关键字，优先找已经打包成单文件的版本。</p>
+
+      <h4>Civitai</h4>
+      <p>网页上直接点 Download。命令行下载需要在账号设置里生成 API Key：</p>
+<pre><code>curl -L -H "Authorization: Bearer $CIVITAI_TOKEN" \
+  "https://civitai.com/api/download/models/&lt;模型版本ID&gt;" \
+  -o ComfyUI/models/loras/my_lora.safetensors</code></pre>
+
+      <div class="callout danger">
+        <div class="callout-title">安全与版权</div>
+        <p><strong>只下载 <code>.safetensors</code> 或 <code>.gguf</code></strong>；来路不明的 <code>.ckpt</code> / <code>.pt</code> 可能藏有恶意代码。</p>
+        <p><strong>商用前看许可证</strong>：例如 FLUX.1 [dev] 是非商用许可，Civitai 上每个模型也有各自的使用限制。公司项目用之前要确认。</p>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="choose">8. 按显存挑模型</h2>
+      <p>先在任务管理器或 <code>nvidia-smi</code> 里看显卡的显存大小，再对照下表。下面是经验值：ComfyUI 会把放不下的部分自动卸载到内存里，所以「能跑」的范围比表里宽，只是会变慢。内存建议 32GB 以上。</p>
+      <div class="table-wrap"><table>
+        <tr><th>显存</th><th>图像</th><th>视频</th></tr>
+        <tr><td>6GB 及以下</td><td>SD1.5 流畅；SDXL 可以跑；Flux 只能用 GGUF Q2–Q3，较慢</td><td>基本不建议</td></tr>
+        <tr><td>8GB</td><td>SD1.5、SDXL 流畅；Flux GGUF Q4；Z-Image 量化版</td><td>Wan 1.3B</td></tr>
+        <tr><td>12GB</td><td>Flux fp8 或 GGUF Q5–Q8；Z-Image</td><td>Wan 2.2 5B；Wan 14B 的 GGUF Q4</td></tr>
+        <tr><td>16GB</td><td>Flux fp8 较宽裕；Qwen-Image GGUF Q4–Q5</td><td>Wan 14B fp8（较紧）或 GGUF</td></tr>
+        <tr><td>24GB 及以上</td><td>Flux fp16；Qwen-Image fp8；FLUX.2 量化版</td><td>Wan 14B fp8、HunyuanVideo</td></tr>
+        <tr><td>Mac（统一内存）</td><td>按内存的一半到三分之二估算可用量；优先 fp16 或 GGUF，不用 fp8</td><td>能跑，但比 N 卡慢很多</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="names">9. 读懂模型文件名</h2>
+      <p>文件名通常把家族、版本、规模、精度都写出来了。学会拆文件名，就知道该放哪个目录、用哪个加载器、配什么模型。</p>
+      <div class="table-wrap"><table>
+        <tr><th>文件名</th><th>拆解</th><th>放哪 / 怎么加载</th></tr>
+        <tr><td><code>sd_xl_base_1.0.safetensors</code></td><td>SDXL 基座 1.0，完整 Checkpoint</td><td><code>checkpoints/</code> → Load Checkpoint</td></tr>
+        <tr><td><code>flux1-dev-Q4_K_S.gguf</code></td><td>FLUX.1 dev 扩散模型，GGUF Q4_K_S 量化</td><td><code>unet/</code> → Unet Loader (GGUF)；另配 clip_l、t5xxl、ae（Flux 的 VAE）</td></tr>
+        <tr><td><code>t5xxl_fp8_e4m3fn.safetensors</code></td><td>T5-XXL 文本编码器，fp8</td><td><code>text_encoders/</code> → DualCLIPLoader（和 clip_l 一起，type 选 flux）</td></tr>
+        <tr><td><code>wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors</code></td><td>Wan 2.2 文生视频，14B，高噪声阶段，fp8 scaled</td><td><code>diffusion_models/</code> → Load Diffusion Model；要和 low_noise 版本配对使用</td></tr>
+        <tr><td><code>umt5_xxl_fp8_e4m3fn_scaled.safetensors</code></td><td>UMT5-XXL 文本编码器（Wan 用）</td><td><code>text_encoders/</code> → Load CLIP，type 选 wan</td></tr>
+        <tr><td><code>sdxl_lightning_4step_lora.safetensors</code></td><td>SDXL 用的加速 LoRA，4 步出图</td><td><code>loras/</code> → LoraLoader；只能挂在 SDXL 系模型上</td></tr>
+        <tr><td><code>4x-UltraSharp.pth</code></td><td>4 倍放大模型，pickle 格式</td><td><code>upscale_models/</code> → Load Upscale Model</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>Checkpoint 和 Diffusion Model 有什么区别？各放哪个目录？</summary>
+          <div class="answer">Checkpoint 把扩散模型、文本编码器、VAE 三件套打包在一个文件里，放 <code>checkpoints/</code>，用 Load Checkpoint 加载。Diffusion Model 只包含扩散模型本体，放 <code>diffusion_models/</code>（或 <code>unet/</code>），还要另外加载文本编码器和 VAE。</div></details>
+        <details><summary>为什么要优先选 .safetensors，而不是 .ckpt？</summary>
+          <div class="answer"><code>.ckpt</code> 基于 pickle，加载时可能执行文件里藏的任意代码；<code>.safetensors</code> 只存纯数据，不会执行代码，而且加载更快。</div></details>
+        <details><summary>你有一张 8GB 显存的 N 卡，想跑 FLUX.1 dev，扩散模型该选哪个版本？需要装什么？</summary>
+          <div class="answer">选 GGUF 的 Q4 左右版本（约 6.8GB），文本编码器也可以用 GGUF 版的 T5。需要安装 ComfyUI-GGUF 社区节点，用 Unet Loader (GGUF) 加载。fp16 约 24GB、fp8 约 12GB，都放不进 8GB 显存。</div></details>
+        <details><summary>在 Civitai 上下载了一个很好看的 LoRA，挂到 Flux 上完全没效果，最可能是什么原因？</summary>
+          <div class="answer">LoRA 的基座不匹配。去看它标注的 Base Model，多半是 SD1.5 或 SDXL 的 LoRA。LoRA 只能用在同一家族的模型上。</div></details>
+        <details><summary>从魔搭下载了 Qwen-Image 官方仓库，里面是一堆子文件夹，ComfyUI 的加载器里看不到，怎么办？</summary>
+          <div class="answer">那是 Diffusers 文件夹格式，ComfyUI 不能直接加载。改为下载 Comfy-Org 重新打包的单文件版本（如 Hugging Face 上的 <code>Comfy-Org/Qwen-Image_ComfyUI</code>，或者在魔搭上搜带 ComfyUI 关键字的镜像），按 <code>diffusion_models/</code>、<code>text_encoders/</code>、<code>vae/</code> 分别放好。</div></details>
+        <details><summary>fp8 和 GGUF Q8_0 文件大小差不多，怎么选？</summary>
+          <div class="answer">N 卡（尤其 40 系及更新的）选 fp8：原生支持、速度快、不用装插件。Mac 或想要稍好一点的画质，选 GGUF Q8_0。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="dirs"><span class="task-text">打开 <code>ComfyUI/models/</code>，对照第 3 节认一遍各个目录；记下自己的 ComfyUI 版本和安装方式。</span></li>
+        <li><input type="checkbox" data-task="vram"><span class="task-text">查清自己显卡的显存（或 Mac 的统一内存），对照第 8 节写下你能跑的图像模型和精度。</span></li>
+        <li><input type="checkbox" data-task="hf"><span class="task-text">用 <code>hf download</code>（或魔搭命令）下载一个模型文件，放进正确的目录，在 ComfyUI 里按 <code>R</code> 刷新后，能在对应加载器的下拉框里看到它。</span></li>
+        <li><input type="checkbox" data-task="gguf"><span class="task-text">通过 Manager 安装 ComfyUI-GGUF，确认节点库里能搜到 <code>Unet Loader (GGUF)</code>。</span></li>
+        <li><input type="checkbox" data-task="names"><span class="task-text">随便找 3 个你感兴趣的模型，按第 9 节的方法拆解文件名：家族、规模、精度、放哪个目录、要配什么。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>模型准备好了，第 02 章开始学节点：先讲最核心的文生图链路，也就是把这些模型串起来出第一张图。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>
