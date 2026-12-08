@@ -23,10 +23,18 @@ chapters/
   06-nodes-video.html    第 06 章 视频、音频与 3D
   07-nodes-utils.html    第 07 章 工具节点与社区节点包
   08-practice.html       第 08 章 综合实战
+  09-picker.html         第 09 章 模型选择计算器
   _template.html         新章节模板
 assets/
   css/main.css           全站样式（含深色模式、ComfyUI 数据类型色）
-  js/main.js             章节清单 CHAPTERS、侧边栏、页内目录、进度、上一章/下一章
+  js/main.js             章节清单 CHAPTERS、侧边栏、页内目录、进度、上一章/下一章；加载站内 Agent
+  js/picker.js           模型选择计算器：模型数据 FAMILIES、估算规则、页面渲染
+  js/agent.js            站内 Agent：选中文字 → 问 Agent，本地模式 / DeepSeek 模式
+  js/glossary.js         Agent 本地模式用的术语表
+  js/search-index.js     站内搜索索引（由脚本生成，不要手改）
+scripts/
+  build-index.py         生成 search-index.js
+  agent-proxy.py         本地服务：托管页面 + 把 Agent 提问转发给 DeepSeek
 ```
 
 ## 章节规划
@@ -41,6 +49,7 @@ assets/
 | 06 | `chapters/06-nodes-video.html` | 视频、音频与 3D | 已完成 |
 | 07 | `chapters/07-nodes-utils.html` | 工具节点与社区节点包 | 已完成 |
 | 08 | `chapters/08-practice.html` | 综合实战 | 已完成 |
+| 09 | `chapters/09-picker.html` | 模型选择计算器 | 已完成 |
 
 ## 新增或完成一章
 
@@ -57,3 +66,28 @@ assets/
 - 每个 `h2` 都要带 `id`，页内目录靠它生成。
 - 不确定、随版本变化的数字写「约」，并提示以本地版本为准。
 - 只用系统字体和本地文件，不引用外部 CDN，保证离线可用。
+
+## 模型选择计算器
+
+数据和规则都在 `assets/js/picker.js`：
+
+- **加模型或新版本**：改 `FAMILIES`。每个家族写清用途 `tasks`、运行开销 `act`、许可证、各平台的文本编码器 `te` 和 `vae`；`variants` 按画质从高到低排，`dit` 是扩散模型大小（GB）。仓库路径确定的写 `repo` + `path` 并标 `exact: true`，才会生成下载命令；不确定的只写仓库，让读者去仓库里挑文件。
+- **改估算规则**：看 `budget()` 和 `estimate()`，注释里写了 N 卡、Mac 各自的判断方法。页面第 4 节「估算规则和局限」要同步改。
+- 文件大小、新模型参数是约数，数据整理于 2026-12，过一段时间要对照 Comfy-Org 的仓库核对一次。
+
+## 站内 Agent
+
+每个页面都有「问 Agent」：选中正文里的文字会浮出按钮，右下角也有入口。`main.js` 会自动加载 `glossary.js`、`search-index.js`、`agent.js`，新章节不用改任何东西。
+
+- **本地模式**（默认）：查术语表和站内索引，给出解释和相关小节链接。离线可用，双击 HTML 打开也能用。
+- **DeepSeek 模式**：在面板「设置」里切换。需要用本地代理打开手册，密钥只放在代理进程的环境变量里，不进浏览器、不进仓库：
+
+  ```bash
+  export DEEPSEEK_API_KEY=...        # 自己的密钥，不要提交
+  python3 scripts/agent-proxy.py     # 打开 http://127.0.0.1:8787
+  ```
+
+  可选：`DEEPSEEK_MODEL=deepseek-reasoner`（带推理）、`AGENT_PORT`。代理只监听 127.0.0.1、校验 Host、不开 CORS、不提供 `.git` 等隐藏路径。系统提示词在 `agent-proxy.py` 的 `SYSTEM` 里。
+- **改完章节内容后**运行 `python3 scripts/build-index.py` 重新生成索引，Agent 才能搜到新内容。
+- 术语表在 `assets/js/glossary.js`，新增重要概念时顺手加一条。
+- 以后要部署到线上：把 `agent-proxy.py` 的 `/api/chat` 换成正式后端（加鉴权和限流），页面「设置」里的接口地址改成后端地址即可。

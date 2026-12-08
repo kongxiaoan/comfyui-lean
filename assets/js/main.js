@@ -20,7 +20,9 @@ var CHAPTERS = [
   { id: "07", file: "chapters/07-nodes-utils.html", title: "工具节点与社区节点包", group: "节点", status: "ready",
     desc: "Manager、Impact Pack、KJNodes、rgthree 等必装节点包，以及批处理与流程整理。" },
   { id: "08", file: "chapters/08-practice.html", title: "综合实战", group: "实战", status: "ready",
-    desc: "从需求出发搭完整工作流，并通过 API 接入外部系统。" }
+    desc: "从需求出发搭完整工作流，并通过 API 接入外部系统。" },
+  { id: "09", file: "chapters/09-picker.html", title: "模型选择计算器", group: "实战", status: "ready",
+    desc: "输入电脑类型和配置，按用途推荐该下载的模型版本、文件清单和下载命令。" }
 ];
 
 (function () {
@@ -140,6 +142,14 @@ var CHAPTERS = [
     });
     update();
   }
+
+  /* ---------- 站内 Agent：按顺序加载术语表、搜索索引和 Agent 脚本 ---------- */
+  ["assets/js/glossary.js", "assets/js/search-index.js", "assets/js/agent.js"].forEach(function (src) {
+    var s = document.createElement("script");
+    s.src = root + src;
+    s.async = false;
+    document.body.appendChild(s);
+  });
 
   /* ---------- 上一章 / 下一章 ---------- */
   var pager = document.getElementById("pager");
