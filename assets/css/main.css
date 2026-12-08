@@ -253,6 +253,16 @@ tr:last-child td { border-bottom: 0; }
 }
 .anatomy .part small { display: block; color: var(--text-3); font-size: 12.5px; }
 
+/* 节点链路：一排节点 + 箭头，窄屏自动换行 */
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; }
+.flow .step {
+  border: 1px solid var(--border); border-top: 3px solid var(--c, var(--accent)); border-radius: 8px;
+  padding: 8px 12px; background: var(--surface); font-size: 14px; line-height: 1.45;
+}
+.flow .step b { display: block; font-family: var(--mono); font-size: 13px; }
+.flow .step small { display: block; color: var(--text-3); font-size: 12.5px; }
+.flow .arrow { color: var(--text-3); }
+
 /* 目录树 */
 .tree {
   font-family: var(--mono); font-size: 13.5px; line-height: 1.8;

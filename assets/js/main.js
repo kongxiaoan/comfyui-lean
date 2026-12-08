@@ -7,7 +7,7 @@
 var CHAPTERS = [
   { id: "01", file: "chapters/01-models.html", title: "认识模型", group: "基础", status: "ready",
     desc: "什么是模型、文件格式与量化（safetensors / GGUF / fp8）、模型家族、去哪下载（Hugging Face / 魔搭 / Civitai）、放到哪个目录。" },
-  { id: "02", file: "chapters/02-nodes-core.html", title: "核心生图链路", group: "节点", status: "todo",
+  { id: "02", file: "chapters/02-nodes-core.html", title: "核心生图链路", group: "节点", status: "ready",
     desc: "数据类型与连线颜色；加载器、CLIP Text Encode、Empty Latent、KSampler、VAE Decode、Save Image。" },
   { id: "03", file: "chapters/03-nodes-img2img.html", title: "图生图、重绘与放大", group: "节点", status: "todo",
     desc: "Load Image、VAE Encode、局部重绘、扩图、遮罩、潜空间放大与模型放大。" },

@@ -16,6 +16,7 @@ python3 -m http.server 8000   # 然后访问 http://localhost:8000
 index.html               首页：学习目标、章节路线
 chapters/
   01-models.html         第 01 章 认识模型
+  02-nodes-core.html     第 02 章 核心生图链路
   _template.html         新章节模板
 assets/
   css/main.css           全站样式（含深色模式、ComfyUI 数据类型色）
@@ -27,7 +28,7 @@ assets/
 | 编号 | 文件 | 主题 | 状态 |
 |---|---|---|---|
 | 01 | `chapters/01-models.html` | 认识模型 | 已完成 |
-| 02 | `chapters/02-nodes-core.html` | 核心生图链路 | 待编写 |
+| 02 | `chapters/02-nodes-core.html` | 核心生图链路 | 已完成 |
 | 03 | `chapters/03-nodes-img2img.html` | 图生图、重绘与放大 | 待编写 |
 | 04 | `chapters/04-nodes-control.html` | LoRA / ControlNet / IP-Adapter | 待编写 |
 | 05 | `chapters/05-nodes-sampling.html` | 高级采样与新模型节点 | 待编写 |

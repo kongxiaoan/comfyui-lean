@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>核心生图链路 · ComfyUI 学习手册</title>
+<meta name="description" content="ComfyUI 最核心的文生图链路：数据类型与连线颜色，加载器、CLIP Text Encode、Empty Latent Image、KSampler、VAE Decode、Save Image 的作用和参数。">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="02">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><span class="brand-mark">C</span>ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 02 章 · 节点</div>
+      <h1>核心生图链路</h1>
+      <p class="lead">不管工作流多复杂，骨架都是同一条链：加载模型 → 编码提示词 → 准备画布 → 采样 → 解码 → 保存。把这 6 类节点吃透，后面的章节都是在这条链上加东西。</p>
+      <div class="meta"><span>阅读约 30 分钟</span><span>实操约 45 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>认得 7 种基本数据类型和它们的连线颜色，知道哪些接口能连。</li>
+          <li>不看模板，从空白画布搭出一个能出图的文生图工作流（一体式 Checkpoint 和拆分加载两种都会）。</li>
+          <li>说清楚 KSampler 每个参数的作用，能按模型给出 <code>steps</code>、<code>cfg</code>、<code>sampler_name</code>、<code>scheduler</code> 的合理起始值。</li>
+          <li>遇到「下拉框里没模型」「黑图」「爆显存」「形状不匹配」这几类常见问题，知道先查哪里。</li>
+        </ul>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="types">1. 数据类型与连线颜色</h2>
+      <p>节点之间靠连线传数据。每个输入输出口都有类型，<strong>只有类型相同（颜色相同）的口才能连在一起</strong>。拖线时连不上，先看颜色。</p>
+      <div class="table-wrap"><table>
+        <tr><th>类型</th><th>是什么</th><th>谁产生 → 谁使用</th></tr>
+        <tr><td><span class="type model">MODEL</span></td><td>扩散模型本体（UNet / DiT），负责去噪</td><td>加载器 → KSampler</td></tr>
+        <tr><td><span class="type clip">CLIP</span></td><td>文本编码器，把文字变成向量</td><td>加载器 → CLIP Text Encode</td></tr>
+        <tr><td><span class="type vae">VAE</span></td><td>像素图和潜空间之间的「翻译」</td><td>加载器 → VAE Decode / Encode</td></tr>
+        <tr><td><span class="type cond">CONDITIONING</span></td><td>编码后的提示词（条件）</td><td>CLIP Text Encode → KSampler</td></tr>
+        <tr><td><span class="type latent">LATENT</span></td><td>潜空间里的图，采样在这里进行；尺寸约为像素图的 1/8</td><td>Empty Latent → KSampler → VAE Decode</td></tr>
+        <tr><td><span class="type image">IMAGE</span></td><td>普通的像素图，可以预览、保存、做图像处理</td><td>VAE Decode → Save Image</td></tr>
+        <tr><td><span class="type mask">MASK</span></td><td>黑白遮罩，标记「改哪里」</td><td>第 03 章讲</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">为什么要有潜空间</div>
+        <p>直接在 1024×1024 的像素上去噪太慢。VAE 先把图压缩成约 128×128 的潜空间表示，采样在小尺寸上做，最后再解码回像素。所以链路里一定有「编码 / 解码」这一步。三件套各自是什么，见 <a href="01-models.html#anatomy">第 01 章 · 一次生图要用到哪些模型</a>。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="pipeline">2. 最小文生图工作流</h2>
+      <p>按数据流动的顺序，一共 6 步：</p>
+      <div class="flow">
+        <div class="step" style="--c: var(--t-model)"><b>Load Checkpoint</b><small>出 MODEL / CLIP / VAE</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-cond)"><b>CLIP Text Encode ×2</b><small>正向、负向提示词</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>Empty Latent Image</b><small>尺寸、张数</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-latent)"><b>KSampler</b><small>去噪出图</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>VAE Decode</b><small>转回像素</small></div><span class="arrow">→</span>
+        <div class="step" style="--c: var(--t-image)"><b>Save Image</b><small>存到 output/</small></div>
+      </div>
+      <p>完整的连线关系：</p>
+<div class="tree">Load Checkpoint ─MODEL──────────────────────────────► KSampler.model
+       │       ─CLIP──► CLIP Text Encode（正向）──────────► KSampler.positive
+       │       ─CLIP──► CLIP Text Encode（负向）──────────► KSampler.negative
+       │                Empty Latent Image ─LATENT────────► KSampler.latent_image
+       │
+       │                KSampler ─LATENT──► VAE Decode.samples
+       └───────VAE────────────────────────► VAE Decode.vae ─IMAGE──► Save Image</div>
+      <p>官方默认工作流（菜单里「加载默认工作流」）就是这张图。建议先跑通默认工作流，再删掉重搭一遍。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="loaders">3. 加载器：把模型放进工作流</h2>
+
+      <h3 id="node-checkpoint">Load Checkpoint（CheckpointLoaderSimple，加载大模型）</h3>
+      <p><strong>作用</strong>：一次加载一个完整的 Checkpoint 文件，拆出三件套。<br><strong>场景</strong>：SD1.5、SDXL 以及 Civitai 上大部分「大模型」；也有官方把 Flux 打包成 Checkpoint 的版本。</p>
+      <p>输入：无　输出：<span class="type model">MODEL</span> <span class="type clip">CLIP</span> <span class="type vae">VAE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>ckpt_name</code></td><td>模型文件，只列出 <code>models/checkpoints/</code> 里的文件</td><td>按需求选；目录见 <a href="01-models.html#folders">第 01 章 · 目录</a></td></tr>
+      </table></div>
+
+      <h3 id="node-unet">Load Diffusion Model（UNETLoader，加载扩散模型）</h3>
+      <p><strong>作用</strong>：只加载扩散模型本体。<br><strong>场景</strong>：Flux、SD3.5、Qwen-Image、Wan 等拆分发布的新模型。要和 Load CLIP、Load VAE 配合使用。</p>
+      <p>输入：无　输出：<span class="type model">MODEL</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>unet_name</code></td><td>模型文件，来自 <code>models/diffusion_models/</code>（旧目录 <code>unet/</code> 也认）</td><td>—</td></tr>
+        <tr><td><code>weight_dtype</code></td><td>加载时用的精度。<code>default</code> 按文件原精度；<code>fp8_e4m3fn</code> 等选项把 fp16 文件在加载时转成 fp8，显存约省一半，画质略降；<code>fp8_e4m3fn_fast</code> 在 40 系及更新的 N 卡上更快</td><td>文件本身已经是 fp8 就选 <code>default</code>；fp16 文件显存不够时再选 fp8。精度的区别见 <a href="01-models.html#precision">第 01 章 · 精度与量化</a></td></tr>
+      </table></div>
+
+      <h3 id="node-clip">Load CLIP / DualCLIPLoader（加载文本编码器）</h3>
+      <p><strong>作用</strong>：单独加载文本编码器。<br><strong>场景</strong>：拆分模型。单个编码器用 Load CLIP（如 Qwen-Image、Wan、SD3.5 的部分工作流）；Flux 需要两个编码器，用 DualCLIPLoader。</p>
+      <p>输入：无　输出：<span class="type clip">CLIP</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>clip_name</code>（Dual 版是 <code>clip_name1</code> / <code>clip_name2</code>）</td><td>编码器文件，来自 <code>models/text_encoders/</code>（旧目录 <code>clip/</code> 也认）</td><td>Flux：<code>clip_l</code> + <code>t5xxl</code>（fp8 或 fp16）</td></tr>
+        <tr><td><code>type</code></td><td>告诉 ComfyUI 这是给哪个模型家族用的编码器，决定怎么处理文本</td><td>必须和扩散模型对应：Flux 选 <code>flux</code>，Qwen-Image 选 <code>qwen_image</code>，Wan 选 <code>wan</code>。可选项随版本增加，以本地下拉框为准</td></tr>
+        <tr><td><code>device</code>（部分版本有）</td><td>编码器放在 GPU 还是 CPU</td><td>显存紧张时选 <code>cpu</code>，编码稍慢但省显存</td></tr>
+      </table></div>
+
+      <h3 id="node-vae">Load VAE（加载 VAE）</h3>
+      <p><strong>作用</strong>：单独加载 VAE。<br><strong>场景</strong>：拆分模型必须用；也可以给一体式 Checkpoint 换一个更好的 VAE，改善发灰、偏色、黑图。</p>
+      <p>输入：无　输出：<span class="type vae">VAE</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>vae_name</code></td><td>VAE 文件，来自 <code>models/vae/</code></td><td>必须和模型家族匹配：Flux 用 <code>ae.safetensors</code>，SDXL 用 SDXL VAE，混用会出花图</td></tr>
+      </table></div>
+
+      <h3 id="node-clipskip">CLIP Set Last Layer（Clip Skip）</h3>
+      <p><strong>作用</strong>：让文本编码只用到 CLIP 的倒数第 N 层，跳过最后几层。<br><strong>场景</strong>：很多 SD1.5 二次元模型是按 Clip Skip 2 训练的，作者会在模型页写明。接在加载器的 CLIP 输出和 CLIP Text Encode 之间。</p>
+      <p>输入：<span class="type clip">CLIP</span>　输出：<span class="type clip">CLIP</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>stop_at_clip_layer</code></td><td>停在倒数第几层，<code>-1</code> 等于不跳过</td><td>模型页写 Clip Skip 2 就填 <code>-2</code>；没写就不用加这个节点</td></tr>
+      </table></div>
+
+      <div class="callout warn"><div class="callout-title">三件套必须同一家族</div>
+        <p>扩散模型、文本编码器、VAE 要来自同一个模型家族，Load CLIP 的 <code>type</code> 也要对上。混用不一定报错，但会出花图、黑图，或报 <code>mat1 and mat2 shapes cannot be multiplied</code>。家族划分见 <a href="01-models.html#families">第 01 章 · 模型家族</a>。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="prompt">4. 提示词编码</h2>
+
+      <h3 id="node-cliptextencode">CLIP Text Encode（提示词编码）</h3>
+      <p><strong>作用</strong>：把文字提示词编码成条件。<br><strong>场景</strong>：每个工作流都有；正向、负向提示词各用一个。</p>
+      <p>输入：<span class="type clip">CLIP</span>　输出：<span class="type cond">CONDITIONING</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>text</code></td><td>提示词。很长也没关系，ComfyUI 会自动分段编码</td><td>见下面的写法</td></tr>
+      </table></div>
+      <p>写法要点：</p>
+      <ul>
+        <li><strong>调权重</strong>：<code>(red hair:1.3)</code> 加强，<code>(blurry:0.7)</code> 减弱。选中文字按 <code>Ctrl+↑</code> / <code>Ctrl+↓</code> 可以快速调。权重一般在 0.5–1.5 之间，太高容易画崩。</li>
+        <li><strong>Embedding</strong>：写 <code>embedding:文件名</code>，文件放在 <code>models/embeddings/</code>。常见用法是负向提示词包。</li>
+        <li><strong>随机选词</strong>：<code>{red|blue|green} dress</code> 每次运行随机挑一个，适合批量出变体（以本地版本是否支持为准）。</li>
+        <li><strong>风格因模型而异</strong>：SD1.5 / SDXL 适合逗号分隔的标签；Flux、SD3、Qwen-Image 更适合完整的自然语言句子，Qwen-Image 中文也能写。</li>
+      </ul>
+      <div class="callout tip"><div class="callout-title">负向提示词不是每个模型都有用</div>
+        <p>负向提示词只在 <code>cfg</code> 大于 1 时起作用。Flux dev、各类 Turbo / Lightning 加速模型都用 <code>cfg = 1</code>，这时负向提示词完全被忽略。KSampler 的 negative 口又必须接东西，可以接一个空的 CLIP Text Encode，或者接 <strong>ConditioningZeroOut</strong>（把条件清零）。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="latent">5. 准备画布</h2>
+
+      <h3 id="node-emptylatent">Empty Latent Image（空白潜空间图）</h3>
+      <p><strong>作用</strong>：生成一张「纯噪声画布」，决定出图尺寸和一次出几张。<br><strong>场景</strong>：文生图的起点。图生图换成 VAE Encode，第 03 章讲。</p>
+      <p>输入：无　输出：<span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>width</code> / <code>height</code></td><td>出图尺寸（像素）。必须是 8 的倍数，建议用 64 的倍数</td><td>按模型训练分辨率：SD1.5 约 512×512，SDXL / Flux / Qwen-Image 约 100 万像素（1024×1024、832×1216、1216×832 等）</td></tr>
+        <tr><td><code>batch_size</code></td><td>一次出几张，每张用连续的噪声</td><td>1–4；越大越占显存</td></tr>
+      </table></div>
+      <div class="callout warn"><div class="callout-title">尺寸偏离训练分辨率会画崩</div>
+        <p>用 SD1.5 直接出 1024×1024，常见多头、多手、构图重复。想要大图，先按训练分辨率出图，再放大（第 03 章）。</p></div>
+
+      <h3 id="node-emptysd3">EmptySD3LatentImage 等变体</h3>
+      <p><strong>作用</strong>：和 Empty Latent Image 一样，但潜空间的通道数不同。<br><strong>场景</strong>：SD3、Flux、Qwen-Image 的官方工作流用 <strong>EmptySD3LatentImage</strong>；视频模型用 <strong>EmptyHunyuanLatentVideo</strong> 等（第 06 章）。参数和上面一样。</p>
+      <p>输入：无　输出：<span class="type latent">LATENT</span></p>
+      <div class="callout tip"><div class="callout-title">怎么知道该用哪个</div>
+        <p>不用死记。新模型一律从官方模板起步（菜单「工作流 → 浏览模板」），模板里用的就是对的那个。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="ksampler">6. 采样：KSampler</h2>
+
+      <h3 id="node-ksampler">KSampler（采样器）</h3>
+      <p><strong>作用</strong>：从噪声开始，按提示词一步步去噪，得到图像的潜空间表示。整条链路最花时间的就是这一步。<br><strong>场景</strong>：所有生图、生视频工作流。</p>
+      <p>输入：<span class="type model">MODEL</span> <span class="type cond">CONDITIONING</span>（positive） <span class="type cond">CONDITIONING</span>（negative） <span class="type latent">LATENT</span>　输出：<span class="type latent">LATENT</span></p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>seed</code></td><td>随机种子。种子和其他参数都不变，出图就完全一样</td><td>任意整数</td></tr>
+        <tr><td><code>control_after_generate</code></td><td>每次运行后种子怎么变：<code>fixed</code> 不变，<code>increment</code> 加 1，<code>decrement</code> 减 1，<code>randomize</code> 随机</td><td>调参对比时用 <code>fixed</code>；抽卡时用 <code>randomize</code></td></tr>
+        <tr><td><code>steps</code></td><td>去噪步数。太少细节不足、画面糊，太多收益递减</td><td>SD1.5 / SDXL 20–30；Flux dev 20–28；Turbo、Lightning、LCM 类 4–8</td></tr>
+        <tr><td><code>cfg</code></td><td>提示词引导强度（Classifier-Free Guidance）。越高越贴提示词，过高会过饱和、「烧图」；越低越自由，容易跑题</td><td>SD1.5 约 7；SDXL 5–7；<strong>Flux dev 设 1</strong>（引导强度改用 FluxGuidance，第 05 章）；Turbo / Lightning 1–2</td></tr>
+        <tr><td><code>sampler_name</code></td><td>去噪算法</td><td>见下表</td></tr>
+        <tr><td><code>scheduler</code></td><td>噪声在每一步怎么分配（先快后慢还是均匀）</td><td>见下表</td></tr>
+        <tr><td><code>denoise</code></td><td>去噪强度。1.0 表示从纯噪声开始画</td><td><strong>文生图固定 1.0</strong>；小于 1 用于图生图（第 03 章）</td></tr>
+      </table></div>
+
+      <p><strong>常用 sampler：</strong></p>
+      <div class="table-wrap"><table>
+        <tr><th>名称</th><th>特点</th><th>适合</th></tr>
+        <tr><td><code>euler</code></td><td>最简单，快、稳</td><td>通用首选；Flux、Qwen-Image 常用</td></tr>
+        <tr><td><code>euler_ancestral</code></td><td>每一步都注入新噪声，结果更多变。<strong>不收敛</strong>：改步数，画面也跟着变</td><td>想要更多变化时</td></tr>
+        <tr><td><code>dpmpp_2m</code></td><td>质量和速度平衡好</td><td>SD1.5 / SDXL 最常用</td></tr>
+        <tr><td><code>dpmpp_2m_sde</code> / <code>dpmpp_sde</code></td><td>细节更丰富，稍慢；带随机性，不收敛</td><td>写实人像</td></tr>
+        <tr><td><code>uni_pc</code></td><td>步数少时表现好</td><td>想用 10–15 步快速出图</td></tr>
+        <tr><td><code>lcm</code></td><td>专为 LCM 蒸馏设计</td><td>只配 LCM 模型或 LCM LoRA</td></tr>
+      </table></div>
+      <p><strong>常用 scheduler：</strong></p>
+      <div class="table-wrap"><table>
+        <tr><th>名称</th><th>适合</th></tr>
+        <tr><td><code>normal</code></td><td>默认，通用</td></tr>
+        <tr><td><code>karras</code></td><td>和 dpmpp 系列搭配，SD 系经典组合 <code>dpmpp_2m + karras</code></td></tr>
+        <tr><td><code>simple</code> / <code>beta</code></td><td>Flux、SD3、Qwen-Image 等新模型</td></tr>
+        <tr><td><code>sgm_uniform</code></td><td>SDXL Turbo / Lightning、LCM 类</td></tr>
+        <tr><td><code>exponential</code>、<code>ddim_uniform</code></td><td>偶尔用，可以自己对比</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">起手组合</div>
+        <p>SD1.5 / SDXL：<code>dpmpp_2m + karras</code>，25 步，cfg 6–7。Flux dev：<code>euler + simple</code>，20–25 步，cfg 1。加速模型：按模型页写的来，作者通常会写明 sampler、步数和 cfg。</p></div>
+
+      <h3 id="node-ksampleradv">KSampler (Advanced)（分段采样）</h3>
+      <p><strong>作用</strong>：只跑总步数里的一段，剩下的交给下一个采样器。<br><strong>场景</strong>：SDXL 的 base + refiner（base 跑前 20 步，refiner 跑后 5 步）；前半段用一个模型定构图，后半段换另一个模型补细节；Wan 2.2 的高噪声 / 低噪声两段式采样（第 06 章）。</p>
+      <p>输入、输出同 KSampler。比普通版多出来的参数：</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>add_noise</code></td><td>开始前是否加噪声</td><td>第一段 <code>enable</code>；后续段 <code>disable</code>（接着上一段的噪声继续）</td></tr>
+        <tr><td><code>noise_seed</code></td><td>同 <code>seed</code></td><td>—</td></tr>
+        <tr><td><code>start_at_step</code> / <code>end_at_step</code></td><td>这一段从第几步跑到第几步</td><td>例：总 25 步，第一段 0–20，第二段 20–10000（写大数表示跑到最后）</td></tr>
+        <tr><td><code>return_with_leftover_noise</code></td><td>跑完后保留剩余噪声，交给下一段</td><td>前面的段 <code>enable</code>；最后一段 <code>disable</code></td></tr>
+      </table></div>
+      <p>两个 KSampler (Advanced) 的 <code>steps</code> 要填一样的总步数，否则两段对不上。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="decode">7. 解码与保存</h2>
+
+      <h3 id="node-vaedecode">VAE Decode（解码）</h3>
+      <p><strong>作用</strong>：把潜空间结果转回能看的像素图。<br><strong>场景</strong>：每个工作流的末尾。</p>
+      <p>输入：<span class="type latent">LATENT</span>（samples） <span class="type vae">VAE</span>　输出：<span class="type image">IMAGE</span></p>
+      <p>没有参数。VAE 必须和生成这个潜空间的模型同一家族。</p>
+
+      <h3 id="node-vaedecodetiled">VAE Decode (Tiled)（分块解码）</h3>
+      <p><strong>作用</strong>：把图切成小块分别解码再拼起来。<br><strong>场景</strong>：大图、视频解码时爆显存。效果和普通解码基本一样，只是更省显存、稍慢。</p>
+      <p>输入、输出同 VAE Decode。</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>tile_size</code></td><td>每块的边长（像素）。越小越省显存，接缝风险越大</td><td>默认约 512；还爆就降到 256</td></tr>
+        <tr><td><code>overlap</code></td><td>相邻块重叠多少，用来消除接缝</td><td>默认约 64</td></tr>
+        <tr><td><code>temporal_size</code> / <code>temporal_overlap</code></td><td>视频按时间切块（一次解码多少帧、重叠多少帧）</td><td>只对视频有用，第 06 章讲</td></tr>
+      </table></div>
+
+      <h3 id="node-saveimage">Save Image / Preview Image（保存与预览）</h3>
+      <p><strong>作用</strong>：Save Image 把图保存到 <code>output/</code>；Preview Image 只在画布上显示，存到临时目录，重启后清掉。<br><strong>场景</strong>：调参阶段用 Preview，定稿再换 Save，避免 <code>output/</code> 里堆满废图。</p>
+      <p>输入：<span class="type image">IMAGE</span>　输出：无</p>
+      <div class="table-wrap"><table>
+        <tr><th>参数</th><th>含义</th><th>常用值</th></tr>
+        <tr><td><code>filename_prefix</code>（仅 Save Image）</td><td>文件名前缀，可以带子目录；支持日期变量</td><td><code>portrait/%date:yyyy-MM-dd%/img</code> 按日期分文件夹</td></tr>
+      </table></div>
+      <div class="callout tip"><div class="callout-title">图片里带着工作流</div>
+        <p>Save Image 存出的 PNG 内嵌了完整工作流。把图拖回 ComfyUI 画布，就能还原生成它的全部节点和参数。分享工作流、复现别人的图，最常用的就是这个方法。注意：图片发到社交平台通常会被压缩、去掉元数据，就带不上工作流了。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="ops">8. 运行与画布操作</h2>
+      <div class="table-wrap"><table>
+        <tr><th>操作</th><th>作用</th></tr>
+        <tr><td>双击空白处</td><td>搜索并添加节点</td></tr>
+        <tr><td>从输出口拖线到空白处松开</td><td>弹出能接这种类型的节点，不用记节点名</td></tr>
+        <tr><td><code>Ctrl+Enter</code></td><td>运行（加入队列）</td></tr>
+        <tr><td><code>Ctrl+B</code></td><td>绕过（Bypass）选中节点：数据直接穿过，相当于临时拿掉这个节点</td></tr>
+        <tr><td><code>Ctrl+M</code></td><td>静音（Mute）选中节点：不执行，后面依赖它的也不执行</td></tr>
+        <tr><td><code>Ctrl+C</code> / <code>Ctrl+Shift+V</code></td><td>复制 / 带连线粘贴</td></tr>
+        <tr><td><code>Ctrl+S</code></td><td>保存工作流</td></tr>
+      </table></div>
+      <p><strong>缓存机制</strong>：ComfyUI 只重新执行参数或输入变了的节点。只改提示词，模型不会重新加载；只改 Save Image 的前缀，连采样都不用重跑。所以 <code>seed</code> 设成 <code>fixed</code> 时，什么都不改再点运行，会直接结束。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="errors">9. 常见问题先查哪里</h2>
+      <div class="table-wrap"><table>
+        <tr><th>现象</th><th>最可能的原因</th><th>怎么办</th></tr>
+        <tr><td>加载器下拉框里没有刚下载的模型</td><td>放错目录，或没刷新</td><td>对照 <a href="01-models.html#folders">第 01 章 · 目录</a>；按 <code>R</code> 刷新</td></tr>
+        <tr><td>报 <code>mat1 and mat2 shapes cannot be multiplied</code></td><td>三件套、LoRA、ControlNet 家族不一致，或 Load CLIP 的 <code>type</code> 选错</td><td>逐个核对是不是同一家族</td></tr>
+        <tr><td>出图全黑或全是噪点</td><td>VAE 不匹配；SDXL 的 VAE 在 fp16 下数值溢出</td><td>换对应家族的 VAE；SDXL 换 <code>sdxl-vae-fp16-fix</code></td></tr>
+        <tr><td>报 <code>out of memory</code></td><td>模型太大、尺寸或 <code>batch_size</code> 太大</td><td>先降 <code>batch_size</code>；解码爆就换 Tiled；还不行换 fp8 / GGUF（<a href="01-models.html#choose">第 01 章 · 按显存挑模型</a>）</td></tr>
+        <tr><td>颜色过饱和、对比强烈、像烧焦</td><td><code>cfg</code> 太高</td><td>降 <code>cfg</code>；Flux 确认是 1</td></tr>
+        <tr><td>画面糊、没细节</td><td><code>steps</code> 太少，或 sampler 和模型不配</td><td>加步数；加速模型按作者推荐设置</td></tr>
+        <tr><td>多头、多手、构图重复</td><td>尺寸偏离训练分辨率太多</td><td>改回训练分辨率，再放大</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>KSampler 的 latent_image 口能直接接 Load Image 的输出吗？为什么？</summary>
+          <div class="answer">不能。Load Image 输出的是 IMAGE（像素图），KSampler 要的是 LATENT。中间要接 VAE Encode 转成潜空间，这就是图生图（第 03 章）。</div></details>
+        <details><summary>Flux dev 的工作流里，负向提示词写了一大段，好像完全没效果，为什么？</summary>
+          <div class="answer">Flux dev 用 <code>cfg = 1</code>，cfg 为 1 时不计算负向条件，负向提示词被忽略。想控制画面只能改正向提示词，或调 FluxGuidance。</div></details>
+        <details><summary>同一个 seed，把 steps 从 20 改到 30，用 euler 和 euler_ancestral 分别会怎样？</summary>
+          <div class="answer">euler 会收敛：画面构图基本不变，细节更精细。euler_ancestral 每步都注入新噪声，不收敛：改了步数，画面可能整体变样。</div></details>
+        <details><summary>你想让 SDXL 出 9:16 的竖图，width 和 height 怎么填？</summary>
+          <div class="answer">保持总像素约 100 万、边长是 64 的倍数，例如 768×1344（接近 9:16）。不要按 1080×1920 直接填，总像素约 207 万，容易出现重复构图。</div></details>
+        <details><summary>用拆分加载跑 Qwen-Image，至少需要哪几个加载器节点？Load CLIP 的 type 选什么？</summary>
+          <div class="answer">Load Diffusion Model、Load CLIP、Load VAE 三个。Load CLIP 的 <code>type</code> 选 <code>qwen_image</code>。</div></details>
+        <details><summary>seed 设成 fixed，什么都没改又点了一次运行，结果马上就结束了，没有出新图。是出错了吗？</summary>
+          <div class="answer">没出错。ComfyUI 有缓存，所有输入都没变，就不会重新执行。想出新图，改 seed 或把 <code>control_after_generate</code> 设成 <code>randomize</code>。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="default"><span class="task-text">加载默认工作流，选一个 SD1.5 或 SDXL 模型，跑出第一张图。</span></li>
+        <li><input type="checkbox" data-task="rebuild"><span class="task-text">清空画布，不看模板，从双击搜索开始手动搭出同样的 6 步链路并出图。</span></li>
+        <li><input type="checkbox" data-task="cfg"><span class="task-text">固定 seed，把 <code>cfg</code> 依次设为 2、5、8、12 各出一张，并排对比，写下你的模型最舒服的区间。</span></li>
+        <li><input type="checkbox" data-task="sampler"><span class="task-text">固定 seed，对比 <code>euler</code>、<code>euler_ancestral</code>、<code>dpmpp_2m + karras</code> 在 15 步和 30 步下的差别，验证哪个「不收敛」。</span></li>
+        <li><input type="checkbox" data-task="split"><span class="task-text">用 Load Diffusion Model + Load CLIP（或 DualCLIPLoader）+ Load VAE 搭一次拆分加载的工作流（Flux、Qwen-Image 任选一个能跑的）。</span></li>
+        <li><input type="checkbox" data-task="png"><span class="task-text">把一张自己生成的 PNG 拖回画布，确认工作流能完整还原；再用 <code>filename_prefix</code> 把输出按日期分文件夹保存。</span></li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-title">下一章</div>
+        <p>现在能「从零画一张图」了。第 03 章学「在已有图片上改」：图生图、局部重绘、扩图、放大和遮罩。</p>
+      </div>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>
