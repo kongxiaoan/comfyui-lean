@@ -449,6 +449,25 @@ body.agent-open .agent-panel { transform: none; }
   .agent-launch { right: 16px; bottom: 16px; }
 }
 
+/* ---------- 标注截图 ---------- */
+.shot { margin: 20px 0 10px; }
+.shot img {
+  display: block; width: 100%; height: auto; cursor: zoom-in;
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 4px 18px rgba(0,0,0,.06);
+}
+.shot figcaption { margin-top: 8px; font-size: 13px; color: var(--text-3); text-align: center; }
+@media (min-width: 1100px) { .shot { margin-left: -40px; margin-right: -40px; } }
+.legend td:first-child { width: 44px; text-align: center; }
+.legend .num {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: #e5484d; color: #fff; font: 700 12.5px/1 var(--mono);
+}
+.lightbox {
+  position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.82); display: grid; place-items: center;
+  padding: 16px; cursor: zoom-out; overflow: auto;
+}
+.lightbox img { max-width: min(1390px, 100%); max-height: none; border-radius: 8px; }
+
 /* ---------- 响应式 ---------- */
 @media (max-width: 960px) {
   .menu-btn { display: inline-block; }

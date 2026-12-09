@@ -24,8 +24,11 @@ chapters/
   07-nodes-utils.html    第 07 章 工具节点与社区节点包
   08-practice.html       第 08 章 综合实战
   09-picker.html         第 09 章 模型选择计算器
+  10-huggingface.html    第 10 章 在 Hugging Face 找模型
+  11-modelscope.html     第 11 章 在魔搭社区找模型
   _template.html         新章节模板
 assets/
+  img/platforms/         第 10、11 章的标注截图
   css/main.css           全站样式（含深色模式、ComfyUI 数据类型色）
   js/main.js             章节清单 CHAPTERS、侧边栏、页内目录、进度、上一章/下一章；加载站内 Agent
   js/picker.js           模型选择计算器：模型数据 FAMILIES、估算规则、页面渲染
@@ -50,6 +53,8 @@ scripts/
 | 07 | `chapters/07-nodes-utils.html` | 工具节点与社区节点包 | 已完成 |
 | 08 | `chapters/08-practice.html` | 综合实战 | 已完成 |
 | 09 | `chapters/09-picker.html` | 模型选择计算器 | 已完成 |
+| 10 | `chapters/10-huggingface.html` | 在 Hugging Face 找模型 | 已完成 |
+| 11 | `chapters/11-modelscope.html` | 在魔搭社区找模型 | 已完成 |
 
 ## 新增或完成一章
 

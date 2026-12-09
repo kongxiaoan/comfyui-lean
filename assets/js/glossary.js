@@ -1,6 +1,15 @@
 /* 站内 Agent 的术语表：本地模式下，选中文字命中这些词就直接给出解释和章节链接。
  * t 术语；a 别名（匹配时不区分大小写）；d 一两句解释；l 详细讲解的位置（相对站点根目录）。 */
 window.GLOSSARY = [
+  { t: "Model tree", a: ["模型系谱", "Quantizations", "量化版", "Base model", "基模型", "Finetunes", "Adapters"], d: "模型页上的家族树：从这里能看到它的原版底座，以及基于它的 LoRA、微调版和量化版。找 GGUF / MLX 版本点「Quantizations / 量化」。", l: "chapters/10-huggingface.html#tree" },
+  { t: "MLX", a: ["mlx-lm", "MLX-4bit", "MLX-8bit", "mlx-community", "lmstudio-community"], d: "Apple 自家的模型格式，只能在 Apple Silicon Mac 上跑，速度最快；LM Studio 和 mlx-lm 能直接用。", l: "chapters/10-huggingface.html#formats" },
+  { t: "GPTQ", a: ["AWQ", "EXL2", "EXL3", "marlin", "gptq_marlin", "quantize_config.json", "vLLM"], d: "面向 NVIDIA 显卡的量化格式，配 vLLM 等软件用。Mac 用不了，要换 GGUF 或 MLX 版。", l: "chapters/10-huggingface.html#formats" },
+  { t: "mmproj", a: ["视觉投影", "mmproj-F16"], d: "GGUF 识图模型的视觉部分，单独一个文件。想让模型看图，要和主模型一起下载。", l: "chapters/10-huggingface.html#files" },
+  { t: "MoE", a: ["A3B", "A22B", "混合专家", "激活参数"], d: "混合专家模型。名字里的 A3B 表示每次只激活 3B 参数：内存按总参数算，速度按激活参数算。", l: "chapters/10-huggingface.html#memory" },
+  { t: "Instruct", a: ["Base", "Chat", "-it", "Thinking", "指令版"], d: "Base 是只做过预训练的底座；Instruct / Chat / -it 是能正常对话的指令版，普通人用这个；Thinking 是先思考再回答的推理版。", l: "chapters/10-huggingface.html#names" },
+  { t: "受限模型", a: ["gated", "Access Tokens", "hf auth login", "Token"], d: "要先在网页上同意协议、再用 Token 登录才能下载的模型，如 FLUX.1 dev、Llama。", l: "chapters/10-huggingface.html#gated" },
+  { t: "modelscope download", a: ["魔搭下载", "snapshot_download", "--local_dir"], d: "魔搭的命令行下载：--model 指定仓库，后面跟文件名只下单个文件，--local_dir 指定保存位置。", l: "chapters/11-modelscope.html#download" },
+  { t: "创空间", a: ["Spaces", "在线 Demo", "AIGC 专区"], d: "别人做好的在线 Demo，不用下载就能试模型。魔搭叫创空间，Hugging Face 叫 Spaces。", l: "chapters/11-modelscope.html#extras" },
   { t: "Checkpoint", a: ["大模型", "ckpt", "Load Checkpoint"], d: "把扩散模型、文本编码器、VAE 三件套打包在一个文件里的模型，放 models/checkpoints/，用 Load Checkpoint 加载。", l: "chapters/01-models.html#anatomy" },
   { t: "扩散模型", a: ["Diffusion Model", "UNet", "DiT", "Load Diffusion Model", "UNETLoader"], d: "负责在潜空间里一步步去噪、「画」出图的核心模型。新模型通常单独发布，放 models/diffusion_models/。", l: "chapters/02-nodes-core.html#node-unet" },
   { t: "文本编码器", a: ["CLIP", "Text Encoder", "T5", "t5xxl", "umt5", "clip_l", "Load CLIP", "DualCLIPLoader"], d: "把提示词变成模型能理解的向量。Load CLIP 的 type 必须和模型家族对应。", l: "chapters/02-nodes-core.html#node-clip" },

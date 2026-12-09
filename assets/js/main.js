@@ -22,7 +22,11 @@ var CHAPTERS = [
   { id: "08", file: "chapters/08-practice.html", title: "综合实战", group: "实战", status: "ready",
     desc: "从需求出发搭完整工作流，并通过 API 接入外部系统。" },
   { id: "09", file: "chapters/09-picker.html", title: "模型选择计算器", group: "实战", status: "ready",
-    desc: "输入电脑类型和配置，按用途推荐该下载的模型版本、文件清单和下载命令。" }
+    desc: "输入电脑类型和配置，按用途推荐该下载的模型版本、文件清单和下载命令。" },
+  { id: "10", file: "chapters/10-huggingface.html", title: "在 Hugging Face 找模型", group: "找模型", status: "ready",
+    desc: "看懂列表页和模型页，按任务、格式、设备筛选，从原版找到量化版，判断能不能在自己电脑上跑，下载。" },
+  { id: "11", file: "chapters/11-modelscope.html", title: "在魔搭社区找模型", group: "找模型", status: "ready",
+    desc: "魔搭的模型库、模型页、系谱和下载命令，国内下载、创空间和 AIGC 专区，以及一个真实页面的判读案例。" }
 ];
 
 (function () {
@@ -142,6 +146,23 @@ var CHAPTERS = [
     });
     update();
   }
+
+  /* ---------- 截图放大：点击 .shot 里的图片全屏查看，再点或按 Esc 关闭 ---------- */
+  document.addEventListener("click", function (e) {
+    var img = e.target.closest && e.target.closest(".shot img");
+    if (!img) return;
+    e.preventDefault();
+    var box = document.createElement("div");
+    box.className = "lightbox";
+    box.innerHTML = '<img alt="">';
+    box.firstChild.src = img.currentSrc || img.src;
+    box.firstChild.alt = img.alt;
+    function close() { box.remove(); document.removeEventListener("keydown", onKey); }
+    function onKey(ev) { if (ev.key === "Escape") close(); }
+    box.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(box);
+  });
 
   /* ---------- 站内 Agent：按顺序加载术语表、搜索索引和 Agent 脚本 ---------- */
   ["assets/js/glossary.js", "assets/js/search-index.js", "assets/js/agent.js"].forEach(function (src) {

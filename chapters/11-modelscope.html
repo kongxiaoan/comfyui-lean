@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>在魔搭社区找模型 · ComfyUI 学习手册</title>
+<meta name="description" content="带标注截图教你用魔搭社区 ModelScope：模型库筛选、按格式找版本、模型页和模型系谱、文件列表、下载命令、创空间与 AIGC 专区，并用一个真实页面做判读练习。不限于 ComfyUI。">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
+<link rel="stylesheet" href="../assets/css/main.css">
+</head>
+<body data-root="../" data-chapter="11">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menu-btn" aria-label="打开目录">☰</button>
+  <a class="brand" href="../index.html"><img class="brand-mark" src="../assets/img/logo.svg" alt="">ComfyUI 学习手册</a>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn">☾ 深色</button>
+</header>
+
+<div class="layout">
+  <aside class="sidebar" id="nav"></aside>
+  <main>
+    <article class="content">
+      <div class="eyebrow">第 11 章 · 找模型</div>
+      <h1>在魔搭社区找模型</h1>
+      <p class="lead">魔搭社区（ModelScope）是阿里做的模型平台，可以理解成国内版 Hugging Face：界面中文、国内下载快，千问、万相、通义等模型在这里首发，国外的热门模型也大多有搬运。这一章用标注截图把魔搭的每个页面讲清楚，最后拿一个真实的模型页做判读练习。</p>
+      <div class="meta"><span>阅读约 25 分钟</span><span>实操约 30 分钟</span>
+        <span class="progress"><span class="progress-track"><span class="progress-fill" id="progress-fill"></span></span><span id="progress-label"></span></span>
+      </div>
+
+      <div class="goals">
+        <div class="goals-title">本章目标</div>
+        <ul>
+          <li>会在魔搭模型库里按任务、框架（格式）、组织筛选，从同名的一堆版本里挑出适合自己设备的那个。</li>
+          <li>看懂魔搭模型页的每个区块，会用「模型系谱」找量化版。</li>
+          <li>会用 <code>modelscope download</code> 下载整个仓库或单个文件。</li>
+          <li>拿到任何一个魔搭模型链接，能独立判断它是干什么的、自己的电脑能不能用。</li>
+        </ul>
+      </div>
+
+      <div class="callout tip"><div class="callout-title">先学第 10 章</div>
+        <p>「格式决定在哪儿跑」「怎么估算内存」「读懂模型名」「文件是干什么的」这些通用知识在<a href="10-huggingface.html">第 10 章</a>讲过，本章直接引用，不再重复。截图来自 2026 年 12 月，<strong>点击图片可以放大</strong>。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="intro">1. 魔搭和 Hugging Face 有什么不同</h2>
+      <div class="table-wrap"><table>
+        <tr><th></th><th>魔搭 ModelScope</th><th>Hugging Face</th></tr>
+        <tr><td>网址</td><td><a href="https://www.modelscope.cn/models" target="_blank" rel="noopener">modelscope.cn</a></td><td><a href="https://huggingface.co/models" target="_blank" rel="noopener">huggingface.co</a></td></tr>
+        <tr><td>国内访问</td><td>快，不用镜像</td><td>慢，常需要镜像或代理</td></tr>
+        <tr><td>界面</td><td>中文；英文说明可以一键切换「译文」</td><td>英文</td></tr>
+        <tr><td>模型来源</td><td>国内厂商首发（千问、万相、混元、MiniMax 等）+ 大量从 Hugging Face 搬运的</td><td>全球首发的地方</td></tr>
+        <tr><td>独有功能</td><td>Notebook 免费云端环境、创空间、AIGC 专区（生图模型和 LoRA，可在线生图）</td><td>Spaces、硬件兼容性估算、Inference Providers</td></tr>
+      </table></div>
+      <p>两边同一个功能叫法不一样，对照着记：</p>
+      <div class="table-wrap"><table>
+        <tr><th>魔搭</th><th>Hugging Face</th></tr>
+        <tr><td>模型库</td><td>Models</td></tr>
+        <tr><td>模型介绍 / 模型文件 / 交流反馈</td><td>Model card / Files and versions / Community</td></tr>
+        <tr><td>模型系谱（基模型、微调、适配、合并、量化）</td><td>Model tree（Base model、Finetunes、Adapters、Merges、Quantizations）</td></tr>
+        <tr><td>框架（筛选）</td><td>Libraries</td></tr>
+        <tr><td>创空间</td><td>Spaces</td></tr>
+        <tr><td>合集</td><td>Collections</td></tr>
+        <tr><td><code>modelscope download</code></td><td><code>hf download</code></td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="list">2. 模型库：怎么筛</h2>
+      <figure class="shot">
+        <img src="../assets/img/platforms/ms-01-models-list.jpg" width="1390" height="900" loading="lazy" alt="魔搭模型库列表页，标注了左侧筛选、热门任务、搜索框、支持体验等筛选、排序、合集卡片、单个模型卡片、创空间和 AIGC 专区入口">
+        <figcaption>图 11-1　模型库列表页（点击放大）</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="legend">
+        <tr><th>编号</th><th>是什么</th><th>怎么用</th></tr>
+        <tr><td><span class="num">1</span></td><td>左侧四个页签</td><td><strong>任务</strong>：按用途筛（相当于 HF 的 Tasks）；<strong>框架</strong>：按格式 / 框架筛，GGUF、MLX、Safetensors、LoRA 等都在这里；<strong>其他</strong>：语言、许可证等；<strong>组织</strong>：只看某个机构，比如「千问」「Unsloth AI」</td></tr>
+        <tr><td><span class="num">2</span></td><td>热门任务</td><td>文本生成、文本生成图片、文本生成视频、视觉多模态理解、语音合成……下面还有按「多模态 / 自然语言处理 / 语音 / 计算机视觉」分组的完整任务列表</td></tr>
+        <tr><td><span class="num">3</span></td><td>搜索框</td><td>输入模型名，如 <code>Qwen3.5-9B</code></td></tr>
+        <tr><td><span class="num">4</span></td><td>支持体验 / 训练 / 评测 / 部署</td><td>只看能在线体验、能在魔搭上训练或一键部署的模型。想先试再下时勾「支持体验」</td></tr>
+        <tr><td><span class="num">5</span></td><td>排序</td><td>综合排序、下载量、点赞、更新时间</td></tr>
+        <tr><td><span class="num">6</span></td><td><strong>合集</strong></td><td>同一系列的多个版本打包展示，比如「Qwen4」合集里有原版和 FP8 版。点进去挑具体版本</td></tr>
+        <tr><td><span class="num">7</span></td><td>单个模型卡片</td><td>依次是：任务 · 参数量 · 格式 · 框架 · 许可证 · 机构 · 更新日期 · 下载量 · 点赞</td></tr>
+        <tr><td><span class="num">8</span></td><td>创空间</td><td>别人做好的在线 Demo，不下载就能试模型</td></tr>
+        <tr><td><span class="num">9</span></td><td>AIGC 专区</td><td>生图模型和 LoRA 的集中地，很多能直接在线生图，下载后放进 ComfyUI 用</td></tr>
+      </table></div>
+      <div class="callout warn"><div class="callout-title">参数量不一定准</div>
+        <p>卡片上的参数量是魔搭从文件里自动读的，量化版经常显示错（图里 <code>unsloth/Qwen4-35B-A3B-GGUF</code> 标着 1.88B，实际是 35B 的模型）。判断大小以<strong>文件大小</strong>为准。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="search">3. 搜一个模型，从一堆版本里挑</h2>
+      <p>搜一个热门模型名，结果往往有几百个：原版、各种量化版、别人的微调版、魔改版混在一起。用左侧「框架」页签缩小范围，再看作者和下载量：</p>
+      <figure class="shot">
+        <img src="../assets/img/platforms/ms-06-search-format.jpg" width="1390" height="900" loading="lazy" alt="魔搭搜索 Qwen3.5-9B，左侧切到框架页签，标注了 GGUF 和 MLX 筛选，以及官方原版、GGUF、GPTQ、AWQ 和社区魔改版的卡片">
+        <figcaption>图 11-2　搜索 Qwen3.5-9B 的结果：同一个模型的各种版本</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="legend">
+        <tr><th>编号</th><th>说明</th></tr>
+        <tr><td><span class="num">1</span></td><td>输入模型名</td></tr>
+        <tr><td><span class="num">2</span></td><td>左侧切到「框架」页签</td></tr>
+        <tr><td><span class="num">3</span></td><td><code>GGUF</code>：Mac、Windows、Linux 都能用（LM Studio、Ollama、llama.cpp）</td></tr>
+        <tr><td><span class="num">4</span></td><td><code>MLX</code>：Mac 专用，速度最快</td></tr>
+        <tr><td><span class="num">5</span></td><td>官方原版：机构是「千问」，下载量 360 万。原版格式主要面向 N 卡</td></tr>
+        <tr><td><span class="num">6</span></td><td><code>unsloth/Qwen3.5-9B-GGUF</code>：知名作者的 GGUF 版，Mac 能用</td></tr>
+        <tr><td><span class="num">7</span></td><td>名字带 <code>GPTQ</code>：N 卡专用</td></tr>
+        <tr><td><span class="num">8</span></td><td>名字带 <code>AWQ</code>：也是 N 卡专用</td></tr>
+        <tr><td><span class="num">9</span></td><td>名字里拼着别的模型名（如「DeepSeek-V4-Pro-Qwen3.5-9B」「Gemini-3.1-Pro-Reasoning」）：社区用别的模型输出蒸馏的魔改版，效果没保证，先看说明再决定</td></tr>
+      </table></div>
+      <p>每种格式能在哪类设备上跑、用什么软件，完整对照见<a href="10-huggingface.html#formats">第 10 章 · 格式决定能在哪儿跑</a>。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="page">4. 模型页</h2>
+      <figure class="shot">
+        <img src="../assets/img/platforms/ms-02-model-page.jpg" width="1390" height="900" loading="lazy" alt="魔搭上 Qwen/Qwen3.5-9B 的模型页，标注了名称、标签、提供方和大小、页签、下载模型、Notebook、部署训练、原文译文、参数和精度、模型系谱">
+        <figcaption>图 11-3　模型页（官方的 Qwen/Qwen3.5-9B）</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="legend">
+        <tr><th>编号</th><th>看什么</th><th>告诉你什么</th></tr>
+        <tr><td><span class="num">1</span></td><td>名称 + <code>组织/仓库名</code></td><td>上面是中文名，下面是仓库地址。斜杠前的组织是判断「是不是官方」的依据</td></tr>
+        <tr><td><span class="num">2</span></td><td>标签行</td><td>任务（视觉多模态理解）· 参数量（9.65B）· 格式（Safetensors）· 框架（PyTorch）· 开源协议（apache-2.0）</td></tr>
+        <tr><td><span class="num">3</span></td><td>提供方 · 下载量 · 大小 · 更新时间</td><td><strong>19.33GB 是整个仓库所有文件的总大小</strong>。原版仓库要全部下载，所以这就是要下的量；GGUF 仓库则只下其中一个文件</td></tr>
+        <tr><td><span class="num">4</span></td><td>三个页签</td><td>模型介绍（说明书）、模型文件（第 5 节）、交流反馈（讨论区，报错先来这里搜）</td></tr>
+        <tr><td><span class="num">5</span></td><td>下载模型</td><td>弹出下载命令（第 6 节）</td></tr>
+        <tr><td><span class="num">6</span></td><td>Notebook 快速开发</td><td>在魔搭的云端环境里打开一个 Jupyter，模型已经能直接加载。自己电脑跑不动时可以在这里先试（是否有免费 GPU 时长，以页面提示为准）</td></tr>
+        <tr><td><span class="num">7</span></td><td>部署 · 训练 · 使用模型</td><td>一键部署成在线服务、在线微调、查看代码调用示例。部署一般要绑定阿里云账号，可能产生费用</td></tr>
+        <tr><td><span class="num">8</span></td><td>原文 / 译文</td><td>英文说明自动翻译成中文。翻译偶尔不准，关键参数以原文为准</td></tr>
+        <tr><td><span class="num">9</span></td><td>参数 + 张量类型</td><td>9.65B、BF16，代入<a href="10-huggingface.html#memory">第 10 章的公式</a>估算内存：9.65 × 2 ≈ 19GB</td></tr>
+        <tr><td><span class="num">10</span></td><td><strong>模型系谱</strong></td><td>基模型 → 当前模型 → 适配（LoRA）/ 微调 / 合并 / <strong>量化</strong>。点「量化」那一行的「共 N 个模型」，就能看到这个模型所有的 GGUF、MLX、AWQ 等版本</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="files">5. 模型文件</h2>
+      <figure class="shot">
+        <img src="../assets/img/platforms/ms-04-files.jpg" width="1390" height="900" loading="lazy" alt="魔搭模型文件列表，标注了分词器文件、权重分片、分片目录、预处理配置和单个下载">
+        <figcaption>图 11-4　模型文件列表（原版仓库）</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="legend">
+        <tr><th>编号</th><th>说明</th></tr>
+        <tr><td><span class="num">1</span></td><td>权重分片 <code>00001～00004</code>：一个模型切成 4 份，<strong>要全部下载</strong></td></tr>
+        <tr><td><span class="num">2</span></td><td><code>model.safetensors.index.json</code>：分片目录</td></tr>
+        <tr><td><span class="num">3</span></td><td><code>preprocessor_config.json</code>：有它说明模型能处理图片 / 视频输入</td></tr>
+        <tr><td><span class="num">4</span></td><td><code>merges.txt</code>、<code>tokenizer.json</code>：分词器文件</td></tr>
+        <tr><td><span class="num">5</span></td><td>单个文件的下载链接</td></tr>
+      </table></div>
+      <p>其他文件的含义（<code>config.json</code>、<code>quantize_config.json</code>、<code>mmproj</code>、LoRA 适配器、Diffusers 目录等）见<a href="10-huggingface.html#files">第 10 章 · 文件列表</a>，两边完全一样。</p>
+
+      <!-- ============================================================ -->
+      <h2 id="download">6. 下载</h2>
+      <figure class="shot">
+        <img src="../assets/img/platforms/ms-03-download.jpg" width="1390" height="900" loading="lazy" alt="魔搭模型下载弹窗，标注了安装命令、下载完整仓库、下载单个文件、SDK 下载和复制按钮">
+        <figcaption>图 11-5　点「下载模型」弹出的说明</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="legend">
+        <tr><th>编号</th><th>说明</th></tr>
+        <tr><td><span class="num">1</span></td><td>先装魔搭的命令行工具：<code>pip install modelscope</code></td></tr>
+        <tr><td><span class="num">2</span></td><td>下载整个仓库。原版模型用这个</td></tr>
+        <tr><td><span class="num">3</span></td><td>只下一个文件：仓库名后面跟文件名，<code>--local_dir</code> 指定放哪</td></tr>
+        <tr><td><span class="num">4</span></td><td>在 Python 代码里下载</td></tr>
+        <tr><td><span class="num">5</span></td><td>复制按钮</td></tr>
+      </table></div>
+      <p>实际常用的几条：</p>
+<pre><code>pip install -U modelscope
+
+# 下载整个仓库到指定目录（原版模型）
+modelscope download --model Qwen/Qwen3.5-9B --local_dir ./Qwen3.5-9B
+
+# 只下一个文件（GGUF 只要一个文件就够）
+modelscope download --model unsloth/Qwen3.5-9B-GGUF Qwen3.5-9B-Q8_0.gguf --local_dir ./models
+
+# 识图还要再下视觉文件 mmproj
+modelscope download --model unsloth/Qwen3.5-9B-GGUF mmproj-F16.gguf --local_dir ./models
+
+# 按通配符下一类文件（比如所有 json 配置）
+modelscope download --model Qwen/Qwen3.5-9B --include "*.json" --local_dir ./Qwen3.5-9B
+
+# 生图模型直接放进 ComfyUI 的目录（以 Comfy-Org 打包版为例，文件路径照仓库里的写）
+modelscope download --model Comfy-Org/Qwen-Image_ComfyUI split_files/vae/qwen_image_vae.safetensors --local_dir ./tmp
+mv ./tmp/split_files/vae/qwen_image_vae.safetensors ComfyUI/models/vae/</code></pre>
+      <p>不指定 <code>--local_dir</code> 时，文件下到 <code>~/.cache/modelscope/</code> 里，不好找，建议总是写上。另外，Ollama 也能直接拉魔搭上的 GGUF 仓库：<code>ollama run modelscope.cn/组织/仓库名</code>（以魔搭和 Ollama 的当前说明为准）。</p>
+      <div class="callout tip"><div class="callout-title">魔搭上找不到某个模型怎么办</div>
+        <p>先搜英文名、去掉组织名再搜；很多国外模型由 <code>AI-ModelScope</code> 等账号搬运。确实没有，就去 Hugging Face 用镜像 <code>hf-mirror.com</code> 下载（<a href="10-huggingface.html#cli">第 10 章</a>）。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="case">7. 判读练习：一个真实的模型页</h2>
+      <p>题目：有人发来 <a href="https://www.modelscope.cn/models/DavidWen2025/Qwen3.5-9B-GPTQ-4bit" target="_blank" rel="noopener">DavidWen2025/Qwen3.5-9B-GPTQ-4bit</a>，问「我的 Mac 能不能用」。先别往下看，自己按<a href="10-huggingface.html#checklist">第 10 章的五个问题</a>判断一遍。</p>
+      <figure class="shot">
+        <img src="../assets/img/platforms/ms-05-case.jpg" width="1390" height="900" loading="lazy" alt="DavidWen2025/Qwen3.5-9B-GPTQ-4bit 模型页，标注了 GPTQ 格式、任务、参数量显示问题、个人搬运、来源链接、只支持 NVIDIA 的说明和模型系谱">
+        <figcaption>图 11-6　判读：这个模型 Mac 能用吗</figcaption>
+      </figure>
+      <div class="table-wrap"><table class="legend">
+        <tr><th>编号</th><th>看到什么</th><th>说明</th></tr>
+        <tr><td><span class="num">1</span></td><td>名字带 <code>GPTQ-4bit</code></td><td>GPTQ 是 NVIDIA 显卡专用的量化格式</td></tr>
+        <tr><td><span class="num">2</span></td><td>任务：视觉多模态理解、图像描述、视频描述</td><td>它是「看图 / 看视频后用文字回答」的语言模型，不是生图模型，和 ComfyUI 生图无关</td></tr>
+        <tr><td><span class="num">3</span></td><td>参数显示 4.68B</td><td>量化后显示不准，原模型是 9B；文件合计约 11GB</td></tr>
+        <tr><td><span class="num">4</span></td><td>个人账号提供</td><td>不是千问官方发布</td></tr>
+        <tr><td><span class="num">5</span></td><td>简介写「由 wizardeur 制作（来自 Huggingface）」</td><td>从 Hugging Face 搬运来的</td></tr>
+        <tr><td><span class="num">6</span></td><td>「vLLM ≥ 0.16.1，支持 NVIDIA 20 系、30 系及更高」</td><td>明确只支持 N 卡，示例用的是 RTX 3090</td></tr>
+        <tr><td><span class="num">7</span></td><td>模型系谱：基模型 → Qwen3.5-9B → 量化（当前模型）</td><td>它只是 Qwen3.5-9B 的 109 个量化版之一，可以回到原模型的系谱里换一个</td></tr>
+      </table></div>
+      <div class="callout"><div class="callout-title">结论</div>
+        <p><strong>Mac 用不了这个版本，但能用同一个模型的其他版本。</strong>回到官方 <code>Qwen/Qwen3.5-9B</code> 的模型系谱 → 量化，或者按第 3 节搜索并在「框架」里选 GGUF / MLX，挑 <code>unsloth/Qwen3.5-9B-GGUF</code>（GGUF，记得一起下 mmproj 才能识图）或 MLX 8bit 版。48GB 的 Mac 跑 9B 的 8bit 版（约 10GB）很轻松。</p></div>
+
+      <!-- ============================================================ -->
+      <h2 id="extras">8. 魔搭的其他入口</h2>
+      <div class="table-wrap"><table>
+        <tr><th>入口</th><th>用途</th></tr>
+        <tr><td><strong>创空间</strong></td><td>在线 Demo。找到模型后先在创空间里搜同名应用试效果，不用下载</td></tr>
+        <tr><td><strong>AIGC 专区</strong></td><td>生图模型和 LoRA 的社区（类似国内版 Civitai），可以在线生图；下载的 LoRA 按基座放进 ComfyUI 的 <code>models/loras/</code>，注意基座家族要匹配（<a href="01-models.html#families">第 01 章</a>）</td></tr>
+        <tr><td><strong>数据集</strong></td><td>训练和评测用的数据</td></tr>
+        <tr><td><strong>Notebook 快速开发</strong></td><td>模型页上的按钮，打开云端 Jupyter 环境直接运行</td></tr>
+        <tr><td><strong>部署</strong></td><td>把模型部署成在线 API。会绑定阿里云并可能收费，用之前看清计费说明</td></tr>
+      </table></div>
+
+      <!-- ============================================================ -->
+      <h2 id="quiz">自测</h2>
+      <p>先自己回答，再点开看答案。</p>
+      <div class="quiz">
+        <details><summary>魔搭模型页上写着「19.33GB」，下载 GGUF 仓库时也要下这么多吗？</summary>
+          <div class="answer">不用。那是仓库里所有文件的总大小。原版仓库要全部下载，所以基本就是这个量；GGUF 仓库里是多个精度的文件，只下你选的那一个（识图再加一个 mmproj）。</div></details>
+        <details><summary>魔搭上的「模型系谱」相当于 Hugging Face 的什么？找量化版点哪里？</summary>
+          <div class="answer">相当于 Model tree。点「量化」那一行的「共 N 个模型」。</div></details>
+        <details><summary>搜 Qwen3.5-9B 出来 600 多个结果，怎么最快找到 Mac 能用的？</summary>
+          <div class="answer">左侧切到「框架」，选 GGUF 或 MLX；再看作者（官方或知名量化作者）和下载量。</div></details>
+        <details><summary>一个模型卡片上写着 1.88B，但名字里是 35B-A3B，以哪个为准？</summary>
+          <div class="answer">以模型名和文件大小为准。卡片上的参数量是自动读取的，量化版经常不准。35B-A3B 是 MoE 模型，内存按 35B 算。</div></details>
+        <details><summary>不写 <code>--local_dir</code> 直接 <code>modelscope download</code>，文件去哪了？</summary>
+          <div class="answer">在默认缓存目录 <code>~/.cache/modelscope/</code> 下。建议下载时总是写 <code>--local_dir</code>，直接放到要用的地方。</div></details>
+      </div>
+
+      <!-- ============================================================ -->
+      <h2 id="tasks">实操任务</h2>
+      <p>全部勾完，本章标记为完成。</p>
+      <ul class="tasks">
+        <li><input type="checkbox" data-task="search"><span class="task-text">在魔搭搜一个你感兴趣的模型，用「框架」页签筛出适合自己设备的格式，记下下载量最高的版本。</span></li>
+        <li><input type="checkbox" data-task="lineage"><span class="task-text">打开一个官方模型页，通过模型系谱的「量化」找到它的 GGUF 或 MLX 版本。</span></li>
+        <li><input type="checkbox" data-task="case"><span class="task-text">自己找一个名字带 AWQ、GPTQ 或 FP8 的模型页，按第 7 节的方法写出判读结论。</span></li>
+        <li><input type="checkbox" data-task="download"><span class="task-text">用 <code>modelscope download</code> 下载一个 GGUF 文件（加 <code>--local_dir</code>），在 LM Studio 或 Ollama 里跑起来。</span></li>
+        <li><input type="checkbox" data-task="aigc"><span class="task-text">（ComfyUI 用户）在 AIGC 专区找一个和自己大模型同家族的 LoRA，下载后放进 <code>models/loras/</code> 用一次。</span></li>
+      </ul>
+
+      <nav class="pager" id="pager"></nav>
+    </article>
+  </main>
+</div>
+<script src="../assets/js/main.js"></script>
+</body>
+</html>
