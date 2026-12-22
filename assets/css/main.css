@@ -101,17 +101,20 @@ img, svg { max-width: 100%; }
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--text); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; color: var(--text); white-space: nowrap; min-width: 0; }
 .brand:hover { text-decoration: none; }
 .brand-mark { width: 26px; height: 26px; border-radius: 7px; display: block; flex-shrink: 0; }
 .topbar .spacer { flex: 1; }
 .icon-btn {
   border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
   border-radius: 8px; height: 34px; min-width: 34px; padding: 0 10px;
-  cursor: pointer; font: inherit; font-size: 14px;
+  cursor: pointer; font: inherit; font-size: 14px; white-space: nowrap; flex-shrink: 0;
 }
 .icon-btn:hover { color: var(--text); }
 .menu-btn { display: none; }
+.gh-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; margin-right: 8px; flex-shrink: 0; }
+.gh-link svg { flex-shrink: 0; }
+@media (max-width: 600px) { .gh-link span { display: none; } }
 
 /* ---------- 布局 ---------- */
 .layout { display: flex; max-width: 1280px; margin: 0 auto; }
